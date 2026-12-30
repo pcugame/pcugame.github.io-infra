@@ -13,17 +13,7 @@ function assetDeletionHarness() {
 			projectId: 7,
 			project: { posterAssetId: 41 },
 		}),
-		claimAssetForDeletion: vi.fn().mockResolvedValue({
-			id: 41,
-			projectId: 7,
-			kind: 'GAME' as const,
-			previousStatus: 'READY' as const,
-			storageKey: 'games/current.zip',
-			playbackStorageKey: 'games/current-playback.mp4',
-			representations: [],
-			alreadyDeleted: false,
-		}),
-		completeAssetDeletion: vi.fn().mockResolvedValue(undefined),
+		commitAssetDeletion: vi.fn().mockResolvedValue({ id: 41, projectId: 7 }),
 	};
 	const wakeDeletionWorker = vi.fn();
 	const deps = {
@@ -33,7 +23,7 @@ function assetDeletionHarness() {
 		wakeDeletionWorker,
 		loadProjectWithAccess: vi.fn().mockResolvedValue(undefined),
 		downloadLimiter: {
-		add: vi.fn(),
+			add: vi.fn(),
 			loadBannedIps: vi.fn(),
 			check: vi.fn().mockReturnValue('ok' as const),
 		},
@@ -44,55 +34,41 @@ function assetDeletionHarness() {
 }
 
 describe('durable object deletion callers', () => {
-	it('returns after the durable asset outbox commit and wakes one worker', async () => {
-		const { deps, repository, wakeDeletionWorker } = assetDeletionHarness();
-		repository.claimAssetForDeletion.mockResolvedValueOnce({
-			id: 41, projectId: 7, kind: 'GAME', previousStatus: 'READY',
-			storageKey: 'games/current.zip', playbackStorageKey: null, alreadyDeleted: false,
-			representations: [],
-		});
+	const actor = { id: 1, role: 'ADMIN' } as const;
 
-		await expect(deleteAsset(deps, 41, { id: 1, role: 'ADMIN' }))
-			.resolves.toEqual({ projectId: 7 });
-		expect(repository.completeAssetDeletion).toHaveBeenCalledOnce();
+	it('wakes the worker once, after the deletion and outbox have committed', async () => {
+		const { deps, repository, wakeDeletionWorker } = assetDeletionHarness();
+		let complete!: () => void;
+		repository.commitAssetDeletion.mockImplementationOnce(() => new Promise((resolve) => {
+			complete = () => resolve({ id: 41, projectId: 7 });
+		}));
+		const result = deleteAsset(deps, 41, actor);
+		await vi.waitFor(() => expect(repository.commitAssetDeletion).toHaveBeenCalledWith(41, 7, actor));
+		expect(wakeDeletionWorker).not.toHaveBeenCalled();
+		complete();
+		await expect(result).resolves.toEqual({ projectId: 7 });
 		expect(wakeDeletionWorker).toHaveBeenCalledOnce();
 	});
 
-	it('coalesces canonical representation deletion targets into one request-path wake', async () => {
+	it('does not wake the worker when the transaction cannot commit', async () => {
 		const { deps, repository, wakeDeletionWorker } = assetDeletionHarness();
-
-		await expect(deleteAsset(deps, 41, { id: 1, role: 'ADMIN' }))
-			.resolves.toEqual({ projectId: 7 });
-		expect(repository.completeAssetDeletion).toHaveBeenCalledWith(
-			expect.objectContaining({
-				representations: [],
-			}),
-			expect.objectContaining({
-				reason: 'asset-delete',
-			}),
-		);
-		expect(wakeDeletionWorker).toHaveBeenCalledOnce();
+		repository.commitAssetDeletion.mockRejectedValueOnce(new Error('database unavailable'));
+		await expect(deleteAsset(deps, 41, actor)).rejects.toThrow('database unavailable');
+		expect(wakeDeletionWorker).not.toHaveBeenCalled();
 	});
 
-	it('commits the asset delete outbox before waking background deletion', async () => {
+	it('does not accept an asset that moved after the initial lookup', async () => {
 		const { deps, repository, wakeDeletionWorker } = assetDeletionHarness();
-
-		await expect(deleteAsset(deps, 41, { id: 1, role: 'ADMIN' }))
-			.resolves.toEqual({ projectId: 7 });
-		expect(repository.claimAssetForDeletion.mock.invocationCallOrder[0])
-			.toBeLessThan(repository.completeAssetDeletion.mock.invocationCallOrder[0]!);
-		expect(repository.completeAssetDeletion.mock.invocationCallOrder[0])
-			.toBeLessThan(wakeDeletionWorker.mock.invocationCallOrder[0]!);
+		repository.commitAssetDeletion.mockResolvedValueOnce(null);
+		await expect(deleteAsset(deps, 41, actor)).rejects.toMatchObject({ statusCode: 404 });
+		expect(wakeDeletionWorker).not.toHaveBeenCalled();
 	});
 
-	it('does not report success when the transaction cannot commit its deletion outbox', async () => {
+	it('never starts a deletion if project access was denied', async () => {
 		const { deps, repository, wakeDeletionWorker } = assetDeletionHarness();
-		repository.completeAssetDeletion.mockRejectedValueOnce(new Error('database unavailable'));
-
-		await expect(deleteAsset(deps, 41, { id: 1, role: 'ADMIN' }))
-			.rejects.toThrow('database unavailable');
-		expect(repository.claimAssetForDeletion).toHaveBeenCalledWith(41, { id: 1, role: 'ADMIN' });
-		expect(repository.completeAssetDeletion).toHaveBeenCalledOnce();
+		deps.loadProjectWithAccess.mockRejectedValueOnce(new Error('not allowed'));
+		await expect(deleteAsset(deps, 41, actor)).rejects.toThrow('not allowed');
+		expect(repository.commitAssetDeletion).not.toHaveBeenCalled();
 		expect(wakeDeletionWorker).not.toHaveBeenCalled();
 	});
 });

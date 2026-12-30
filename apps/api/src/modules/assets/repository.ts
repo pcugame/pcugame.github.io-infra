@@ -18,50 +18,8 @@ import { queueDurableDeletions } from '../orphan/outbox.js';
 import type { Actor } from '../../application/http-input.js';
 import { assertProjectWriteAccessInTransaction } from '../admin/project-access.service.js';
 
-export interface AssetDeletionClaim {
-	id: number;
-	projectId: number;
-	kind: AssetKind;
-	previousStatus: AssetStatus;
-	/** Present on repository claims; optional keeps the Phase-1 service port structurally compatible. */
-	representations?: AssetRepresentationDeletionFence[];
-	alreadyDeleted: boolean;
-}
-
-export interface AssetRepresentationDeletionFence {
-	id: string;
-	role: string;
-	bucket: string;
-	objectKey: string;
-	updatedAt: Date;
-	checksum: string | null;
-}
-
-type LockedAssetDeletionRow = {
-	id: number;
-	projectId: number | null;
-	kind: AssetKind;
-	status: AssetStatus;
-};
-
-type LockedRepresentationDeletionRow = AssetRepresentationDeletionFence;
-
-function sameRepresentationFence(
-	claimed: readonly AssetRepresentationDeletionFence[],
-	current: readonly LockedRepresentationDeletionRow[],
-): boolean {
-	if (claimed.length !== current.length) return false;
-	return claimed.every((expected, index) => {
-		const actual = current[index];
-		return actual !== undefined
-			&& actual.id === expected.id
-			&& actual.role === expected.role
-			&& actual.bucket === expected.bucket
-			&& actual.objectKey === expected.objectKey
-			&& actual.checksum === expected.checksum
-			&& actual.updatedAt.getTime() === expected.updatedAt.getTime();
-	});
-}
+type LockedAsset = { id: number; kind: AssetKind; status: AssetStatus };
+type DeletionTarget = { role: string; bucket: string; objectKey: string };
 
 export function createAssetsRepository(
 	client: PrismaClient,
@@ -120,162 +78,72 @@ export function createAssetsRepository(
 			};
 		},
 
-		/**
-		 * Lock the project and asset rows, snapshot the immutable object identity,
-		 * transition to DELETING, and clear a matching poster pointer atomically.
-		 * Object-storage I/O deliberately happens after this short transaction.
-		 */
-		claimAssetForDeletion(id: number, actor?: Actor): Promise<AssetDeletionClaim | null> {
+		/** Commit the status, related project changes and exact cleanup targets together. */
+		commitAssetDeletion(id: number, projectId: number, actor: Actor) {
 			return withAssetMutationTransaction(client, async (tx) => {
-				const candidate = await tx.asset.findUnique({
-					where: { id },
-					select: { projectId: true },
+				// Repeat policy checks under the project lock on every serialization retry.
+				await assertProjectWriteAccessInTransaction(tx, actor, projectId);
+				const [asset] = await tx.$queryRaw<LockedAsset[]>(Prisma.sql`
+					SELECT "id", "kind"::text AS "kind", "status"::text AS "status"
+					FROM "assets" WHERE "id" = ${id} AND "project_id" = ${projectId}
+					FOR UPDATE
+				`);
+				if (!asset) return null;
+
+				const publication = await tx.project.findUniqueOrThrow({
+					where: { id: projectId }, include: publicationSnapshotInclude,
 				});
-					if (!candidate || candidate.projectId === null) return null;
-
-				if (actor) {
-					await assertProjectWriteAccessInTransaction(tx, actor, candidate.projectId);
-				} else {
-					const projects = await tx.$queryRaw<Array<{ id: number }>>(Prisma.sql`
-						SELECT "id" FROM "projects" WHERE "id" = ${candidate.projectId} FOR UPDATE
-					`);
-					if (projects.length === 0) return null;
-				}
-
-    const publication = await tx.project.findUniqueOrThrow({ where: { id: candidate.projectId }, include: publicationSnapshotInclude });
-    if (publication.publicationStatus === 'PUBLIC') assertPublicationNotWorsened(publication, {
-     ...publication, poster: publication.posterAssetId === id ? null : publication.poster,
-     assets: publication.assets.filter(asset => asset.id !== id),
-    });
-				const rows = await tx.$queryRaw<LockedAssetDeletionRow[]>(Prisma.sql`
-					SELECT
-						"id",
-						"project_id" AS "projectId",
-						"kind"::text AS "kind",
-						"status"::text AS "status"
-					FROM "assets"
-					WHERE "id" = ${id}
-					FOR UPDATE
-				`);
-				const asset = rows[0];
-					if (!asset || asset.projectId === null) return null;
-                const submission = await tx.projectSubmission.findUnique({where:{projectId:asset.projectId},select:{state:true}});
-                if (submission?.state === 'FINALIZING') throw conflict('파일 배치 작업이 진행 중입니다. 완료 후 다시 시도하세요.');
-                if (submission?.state === 'PENDING') {
-                    const items = await tx.projectSubmissionItem.findMany({where:{resultAssetId:id},select:{id:true}});
-                    for (const item of items) await tx.projectSubmissionItem.update({where:{id:item.id},data:{required:false,slot:`history:${item.id}`}});
-                }
-				const representations = await tx.$queryRaw<LockedRepresentationDeletionRow[]>(Prisma.sql`
-					SELECT
-						"id",
-						"role"::text AS "role",
-						"bucket",
-						"object_key" AS "objectKey",
-						"updated_at" AS "updatedAt",
-						"checksum"
-					FROM "asset_representations"
-					WHERE "asset_id" = ${asset.id}
-					ORDER BY "id"
-					FOR UPDATE
-				`);
-
-				if (asset.status !== 'DELETED' && asset.status !== 'DELETING') {
-					await tx.project.update({ where: { id: asset.projectId }, data: { version: { increment: 1 } } });
-					await tx.asset.update({
-						where: { id: asset.id },
-						data: { status: 'DELETING' },
-						select: { id: true },
+				if (publication.publicationStatus === 'PUBLIC') {
+					assertPublicationNotWorsened(publication, {
+						...publication,
+						poster: publication.posterAssetId === id ? null : publication.poster,
+						assets: publication.assets.filter((item) => item.id !== id),
 					});
 				}
-				if (asset.kind === 'VIDEO' && asset.status === 'READY') {
-					await normalizeProjectVideoOrder(tx, asset.projectId);
-				}
-				await tx.project.updateMany({
-					where: { id: asset.projectId, posterAssetId: asset.id },
-					data: { posterAssetId: null },
+				const submission = await tx.projectSubmission.findUnique({
+					where: { projectId }, select: { state: true },
 				});
-
-				return {
-					id: asset.id,
-					projectId: asset.projectId,
-					kind: asset.kind,
-					previousStatus: asset.status,
-					representations,
-					alreadyDeleted: asset.status === 'DELETED',
-				};
-			}, transactionPolicy);
-		},
-
-		/**
-		 * Terminalize the exact claimed identity and create its deletion outbox in
-		 * one transaction. Object-storage I/O is only a post-commit optimization.
-		 */
-		async completeAssetDeletion(
-			claim: AssetDeletionClaim,
-			outbox: { reason: string },
-		): Promise<void> {
-			await withAssetMutationTransaction(client, async (tx) => {
-				const claimedRepresentations = claim.representations ?? [];
-				const projects = await tx.$queryRaw<Array<{ id: number }>>(Prisma.sql`
-					SELECT "id"
-					FROM "projects"
-					WHERE "id" = ${claim.projectId}
-					FOR UPDATE
-				`);
-				if (projects.length === 0) return;
-
-				const rows = await tx.$queryRaw<LockedAssetDeletionRow[]>(Prisma.sql`
-					SELECT
-						"id",
-						"project_id" AS "projectId",
-						"kind"::text AS "kind",
-						"status"::text AS "status"
-					FROM "assets"
-					WHERE "id" = ${claim.id}
-					FOR UPDATE
-				`);
-				const current = rows[0];
-				if (!current) return;
-				const currentRepresentations = await tx.$queryRaw<LockedRepresentationDeletionRow[]>(Prisma.sql`
-					SELECT
-						"id",
-						"role"::text AS "role",
-						"bucket",
-						"object_key" AS "objectKey",
-						"updated_at" AS "updatedAt",
-						"checksum"
-					FROM "asset_representations"
-					WHERE "asset_id" = ${claim.id}
-					ORDER BY "id"
-					FOR UPDATE
-				`);
-				const sameIdentity = current.projectId === claim.projectId
-					&& current.kind === claim.kind
-					&& sameRepresentationFence(claimedRepresentations, currentRepresentations);
-				if (!sameIdentity || (current.status !== 'DELETING' && current.status !== 'DELETED')) {
-					throw conflict('Asset identity changed before deletion completed');
+				if (submission?.state === 'FINALIZING') {
+					throw conflict('파일 배치 작업이 진행 중입니다. 완료 후 다시 시도하세요.');
 				}
-					await queueDurableDeletions(tx, [
-						...claimedRepresentations.map((representation) => ({
-							bucket: representation.bucket,
-							storageKey: representation.objectKey,
-							reason: `${outbox.reason}-representation-${representation.role.toLowerCase()}`,
-						})),
-				]);
-				if (current.status === 'DELETING') {
-					const result = await tx.asset.updateMany({
-						where: {
-							id: claim.id,
-							projectId: claim.projectId,
-							kind: claim.kind,
-							status: 'DELETING',
-						},
-						data: { status: 'DELETED' },
+				if (submission?.state === 'PENDING' && asset.status !== 'DELETED') {
+					const items = await tx.projectSubmissionItem.findMany({
+						where: { resultAssetId: id }, select: { id: true },
 					});
-					if (result.count !== 1) {
-						throw conflict('Asset identity changed before deletion completed');
+					for (const item of items) {
+						await tx.projectSubmissionItem.update({
+							where: { id: item.id }, data: { required: false, slot: `history:${item.id}` },
+						});
 					}
 				}
+
+				const representations = await tx.$queryRaw<DeletionTarget[]>(Prisma.sql`
+					SELECT "role"::text AS "role", "bucket", "object_key" AS "objectKey"
+					FROM "asset_representations" WHERE "asset_id" = ${id} ORDER BY "id" FOR UPDATE
+				`);
+				if (asset.status !== 'DELETED') {
+					await tx.asset.update({ where: { id }, data: { status: 'DELETED' }, select: { id: true } });
+					// Prior releases incremented version when entering DELETING.
+					if (asset.status !== 'DELETING') {
+						await tx.project.update({ where: { id: projectId }, data: { version: { increment: 1 } } });
+					}
+					if (asset.kind === 'VIDEO' && asset.status === 'READY') {
+						await normalizeProjectVideoOrder(tx, projectId);
+					}
+					await tx.project.updateMany({
+						where: { id: projectId, posterAssetId: id }, data: { posterAssetId: null },
+					});
+				}
+
+				// A retry can requeue a lost task. The worker rechecks live references
+				// after commit, including active uploads and pending build reviews.
+				await queueDurableDeletions(tx, representations.map((representation) => ({
+					bucket: representation.bucket,
+					storageKey: representation.objectKey,
+					targetKind: 'EXACT',
+					reason: `asset-delete-representation-${representation.role.toLowerCase()}`,
+				})));
+				return { id, projectId };
 			}, transactionPolicy);
 		},
 

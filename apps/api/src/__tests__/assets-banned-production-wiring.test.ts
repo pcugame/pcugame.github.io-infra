@@ -124,8 +124,7 @@ function portHarness(initialBans: string[] = []) {
 			findAssetByIdForDownload: calls.assetFindFirst,
 			upsertBannedIp: calls.bannedUpsert,
 			findAssetByIdWithProject: vi.fn(async () => null),
-			claimAssetForDeletion: vi.fn(async () => null),
-			completeAssetDeletion: vi.fn(async () => undefined),
+			commitAssetDeletion: vi.fn(async () => null),
 			findAllBannedIps: calls.bannedFindMany,
 		},
 		bannedIpRepository: {

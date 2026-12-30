@@ -760,7 +760,7 @@ describe.runIf(runPostgresIntegration)('project submission publication aggregate
         const completed=await prisma.assetUploadSession.findUniqueOrThrow({where:{id:ready.id}});
         expect(completed.state).toBe('READY');
         expect(await prisma.asset.findUniqueOrThrow({where:{id:completed.resultAssetId!}})).toMatchObject({status:'READY'});
-        await createAssetsRepository(prisma).claimAssetForDeletion(completed.resultAssetId!,{id:actorId,role:'ADMIN'});
+        await createAssetsRepository(prisma).commitAssetDeletion(completed.resultAssetId!,created.id,{id:actorId,role:'ADMIN'});
         expect(await prisma.projectSubmissionItem.findUniqueOrThrow({where:{id:created.submission.items[0]!.id}})).toMatchObject({required:false});
         const session=await createAssetUploadRepository(prisma).createAllocating({
             id:randomUUID(),projectId:created.id,exhibitionId:null,userId:actorId,actorRole:'ADMIN',kind:'GAME',originalName:'replacement.zip',declaredMimeType:'application/zip',totalBytes:10n,partSizeBytes:10,totalParts:1,bucket:protectedBucket,objectKey:`protected/uploads/${randomUUID()}/source`,generation:1,sourceIdentityAlgorithm:'SHA256_BLOCK_MANIFEST_V1',sourceIdentity:'f'.repeat(64),sourceIdentityBlockSizeBytes:1048576,sourceIdentityBlockManifest:'e30=',expiresAt:new Date(Date.now()+60000),submissionItemId:null,
