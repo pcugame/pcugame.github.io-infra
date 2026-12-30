@@ -33,6 +33,7 @@ apps/web/src/pages/admin/AdminPreview.tsx
 # 로컬 Markdown 메모/프롬프트
 *.md
 !/AGENTS.md
+!/CONTRIBUTING.md
 !README.md
 !Readme.md
 !readme.md
