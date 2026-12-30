@@ -12,9 +12,9 @@ const buckets = { publicBucket: 'public', protectedBucket: 'protected' };
 const logger = { error: vi.fn() };
 
 describe('object reference lifecycle ownership', () => {
-	it('treats only allocating through verifying upload sessions as live', async () => {
+	it('protects active and review-pending sources, releasing terminal sessions', async () => {
 		const rows = [
-			'ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING',
+			'ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING', 'AWAITING_REVIEW',
 			'READY', 'REJECTED', 'CANCELLED', 'EXPIRED',
 		].map((state) => ({
 			id: state.toLowerCase(),
@@ -33,16 +33,17 @@ describe('object reference lifecycle ownership', () => {
 		} as never, buckets, logger);
 
 		expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
-			where: { state: { in: ['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING'] } },
+			where: { state: { in: ['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING', 'AWAITING_REVIEW'] } },
 		}));
 		expect(inventory.references.map(({ source }) => source)).toEqual([
 			'upload-session:allocating:active',
 			'upload-session:uploading:active',
 			'upload-session:completing:active',
 			'upload-session:verifying:active',
+			'upload-session:awaiting_review:active',
 		]);
 		const index = createObjectReferenceIndex(inventory);
-		for (const state of ['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING']) {
+		for (const state of ['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING', 'AWAITING_REVIEW']) {
 			expect(index.referencesTarget({
 				bucket: 'protected', targetKind: 'EXACT',
 				key: `uploads/${state.toLowerCase()}/source.zip`,

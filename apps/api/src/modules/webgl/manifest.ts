@@ -9,6 +9,8 @@ export interface WebglPublishedObjectManifestEntry {
 
 export interface WebglPublishedObjectManifest {
 	version: 1;
+	/** Absent for existing and Unity deployments, which retain the graphics probe. */
+	generalWeb?: true;
 	objects: WebglPublishedObjectManifestEntry[];
 }
 
@@ -18,7 +20,7 @@ export function assertWebglPublishedObjectManifest(
 	publicPrefix: string,
 	entryObjectKey: string,
 ): void {
-	if (manifest.version !== 1 || manifest.objects.length === 0) {
+	if (manifest.version !== 1 || (manifest.generalWeb !== undefined && manifest.generalWeb !== true) || manifest.objects.length === 0) {
 		throw new Error('WebGL published object manifest is empty or unsupported');
 	}
 	const keys = new Set<string>();
@@ -34,5 +36,5 @@ export function assertWebglPublishedObjectManifest(
 		}
 		keys.add(object.objectKey);
 	}
-	if (!keys.has(entryObjectKey)) throw new Error('WebGL published object manifest omits index.html');
+	if (!keys.has(entryObjectKey)) throw new Error('WebGL published object manifest omits the selected entry');
 }

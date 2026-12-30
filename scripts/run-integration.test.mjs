@@ -81,6 +81,7 @@ const expectedSuites = {
    'src/__tests__/publication-migration.postgres.test.ts',
    'src/__tests__/visibility-http.postgres.test.ts',
 		'src/__tests__/visibility-rollback.postgres.test.ts',
+		'src/__tests__/build-review.postgres.test.ts',
 		'src/__tests__/file-access.postgres.test.ts',
 		'src/__tests__/webgl-play.postgres.test.ts',
 		'src/__tests__/webgl-network.postgres.test.ts'

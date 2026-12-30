@@ -278,6 +278,7 @@ export async function createProductionBackendContext(
 		const projectMultipart = createBackendProjectMultipart({ prisma, config, uploadLifecycle, projectMemberSettings });
 		const directAssetUploadRepository = prisma ? createAssetUploadRepository(prisma) : undefined;
 		const directAssetUpload = createBackendDirectAssetUpload({
+			settings,
 			prisma,
 			directAssetUploadRepository,
 			s3,

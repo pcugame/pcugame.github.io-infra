@@ -6,6 +6,7 @@ export type { DirectAssetUploadKind, DirectAssetUploadOwner };
 export type DirectAssetUploadState = AssetUploadSessionState;
 
 export interface AssetUploadSessionRecord {
+	buildReviews?: Array<{ id: string; generation: number; reason: string | null; decision: string }>;
 	clientUploadId?: string | null;
 	createRequestHash?: string | null;
 	voteId?: string | null;
@@ -78,7 +79,7 @@ export interface DirectPartSigner {
 }
 
 export interface AssetUploadRepository {
-	createAllocating(input: Omit<AssetUploadSessionRecord, 'state' | 'uploadId' | 'completionLeaseToken' | 'completionLeaseUntil' | 'completionResult' | 'validationLeaseToken' | 'validationLeaseUntil' | 'validationAttemptCount' | 'expectedTargetAssetId' | 'expectedTargetAssetUpdatedAt' | 'resultAssetId' | 'resultRepresentationId' | 'submissionItemId' | 'project' | 'exhibition'> & {
+	createAllocating(input: Omit<AssetUploadSessionRecord, 'buildReviews' | 'state' | 'uploadId' | 'completionLeaseToken' | 'completionLeaseUntil' | 'completionResult' | 'validationLeaseToken' | 'validationLeaseUntil' | 'validationAttemptCount' | 'expectedTargetAssetId' | 'expectedTargetAssetUpdatedAt' | 'resultAssetId' | 'resultRepresentationId' | 'submissionItemId' | 'project' | 'exhibition'> & {
 		submissionItemId?: string | null;
 		submissionClientToken?: string;
 		/** Request actor role for the transaction-local project policy recheck. */

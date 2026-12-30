@@ -46,6 +46,7 @@ function ownerForSession(session: AssetUploadSessionRecord): DirectAssetUploadOw
 }
 
 function sessionResult(session: AssetUploadSessionRecord, parts: Awaited<ReturnType<DirectMultipartControlStorage['listParts']>>) {
+	const review = session.buildReviews?.find(row => row.generation === session.generation);
 	return {
 		sessionId: session.id,
 		...(session.projectId !== null ? { projectId: session.projectId } : {}),
@@ -53,6 +54,11 @@ function sessionResult(session: AssetUploadSessionRecord, parts: Awaited<ReturnT
 		owner: ownerForSession(session),
 		kind: session.kind,
 		state: session.state,
+		...(review ? { review: {
+			id: review.id,
+			decision: review.decision,
+			reason: review.decision === 'REJECTED' ? review.reason : null,
+		} } : {}),
 		generation: session.generation,
 		originalName: session.originalName,
 		totalBytes: Number(session.totalBytes),
@@ -96,7 +102,7 @@ export function createAssetUploadService(deps: {
 		partUrlTtlSeconds: number;
 		/** Extra session-lifetime capabilities allowed after the first totalParts. */
 		partUrlRefreshMax: number;
-		maxBytesFor(actor: { id: number; role: string }, kind: DirectAssetUploadKind): number;
+		maxBytesFor(actor: { id: number; role: string }, kind: DirectAssetUploadKind): number | Promise<number>;
 	};
 	authorizeProjectWrite(actor: { id: number; role: string }, projectId: number): Promise<{ exhibitionId: number; status: string }>;
 	authorizeExhibitionWrite?(actor: { id: number; role: string }, exhibitionId: number): Promise<void>;
@@ -126,8 +132,8 @@ export function createAssetUploadService(deps: {
 			throw conflict('Upload completion lease was lost');
 		}
 		// A recovery worker can finish before this request observes its lost claim.
-		// Only the same two states as a repeated complete request are successful.
-		if (durable.state !== 'VERIFYING' && durable.state !== 'READY') {
+		// A repeated completion observes the same durable result, including operator review.
+		if (durable.state !== 'VERIFYING' && durable.state !== 'AWAITING_REVIEW' && durable.state !== 'READY') {
 			throw conflict('Upload session cannot be completed');
 		}
 		return {
@@ -150,7 +156,7 @@ export function createAssetUploadService(deps: {
 		}
 		if (body.voteId && (kind !== 'POSTER' || owner.type !== 'EXHIBITION' || !['ADMIN', 'OPERATOR'].includes(actor.role))) throw badRequest('Invalid voting poster upload');
 		await deps.repository.expireStaleAllocations(owner);
-		const maxBytes = deps.config.maxBytesFor(actor, kind);
+		const maxBytes = await deps.config.maxBytesFor(actor, kind);
 		if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new Error(`Direct ${kind} upload policy is invalid`);
 		if (!Number.isSafeInteger(body.totalBytes) || body.totalBytes < 1 || body.totalBytes > maxBytes) throw badRequest(`Invalid ${kind} upload size`);
 		assertValidUploadFilename(body.originalName);
@@ -280,7 +286,7 @@ export function createAssetUploadService(deps: {
 		async complete(actor: { id: number; role: string }, sessionId: string, body: DirectAssetUploadCompleteRequest): Promise<DirectAssetUploadCompletionResponse> {
 			const session = await loadOwned(sessionId, actor);
 			if (session.generation !== body.generation) throw conflict('Upload generation is stale');
-			if (session.state === 'VERIFYING' || session.state === 'READY') return { status: session.state, sessionId: session.id, generation: session.generation, sizeBytes: Number(session.totalBytes) };
+			if (session.state === 'VERIFYING' || session.state === 'AWAITING_REVIEW' || session.state === 'READY') return { status: session.state, sessionId: session.id, generation: session.generation, sizeBytes: Number(session.totalBytes) };
 			if (session.state === 'COMPLETING') throw operationInProgress('Upload completion is already in progress');
 			if (session.state !== 'UPLOADING' || !session.uploadId) throw conflict('Upload session cannot be completed');
 			const submitted = validateSubmittedCompletionParts(body, session.totalParts);

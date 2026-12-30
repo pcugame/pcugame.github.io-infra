@@ -9,6 +9,9 @@ import { CreateWebglNetworkRequestSchema, ReviewWebglNetworkRequestSchema, Webgl
 import type { FastifyInstance, FastifySchema } from 'fastify';
 import { z } from 'zod';
 import {
+	BuildReviewSchema,
+	BuildReviewSummarySchema,
+	BuildReviewDecisionSchema,
 	DirectAssetUploadCreationSchema,
 	DirectAssetUploadCreationLookupSchema,
 	DirectAssetUploadCompletionResponseSchema,
@@ -307,7 +310,7 @@ export const ROUTE_RUNTIME_CONTRACTS: readonly RouteRuntimeContract[] = [
 	contract({
 		method: 'GET', url: '/api/public/upload-config', family: 'public', params: EmptyObjectSchema, querystring: EmptyObjectSchema,
 		bodyBoundary: 'none', responseBoundary: 'json',
-		response: jsonResponse(z.object({ materialMaxCount: z.number().int(), materialMaxBytes: z.number().int() })),
+		response: jsonResponse(z.object({ materialMaxCount: z.number().int(), materialMaxBytes: z.number().int(), buildPackageReviewEnabled: z.boolean().optional() })),
 	}),
 	contract({
 		method: 'GET',
@@ -689,6 +692,12 @@ export const ROUTE_RUNTIME_CONTRACTS: readonly RouteRuntimeContract[] = [
 		body: SwapMembersBody,
 		response: NoContentResponse,
 	}),
+	contract({ method: 'GET', url: '/api/admin/build-reviews', family: 'build-review', bodyBoundary: 'none', responseBoundary: 'json',
+		params: EmptyObjectSchema, querystring: z.object({ projectId: z.coerce.number().int().positive().optional() }), body: NoBodySchema, response: jsonResponse(z.array(BuildReviewSummarySchema)) }),
+	contract({ method: 'GET', url: '/api/admin/build-reviews/:id', family: 'build-review', bodyBoundary: 'none', responseBoundary: 'json',
+		params: z.object({ id: z.string().uuid() }), querystring: EmptyObjectSchema, body: NoBodySchema, response: jsonResponse(BuildReviewSchema) }),
+	contract({ method: 'POST', url: '/api/admin/build-reviews/:id/decision', family: 'build-review', bodyBoundary: 'json', responseBoundary: 'json',
+		params: z.object({ id: z.string().uuid() }), querystring: EmptyObjectSchema, body: BuildReviewDecisionSchema, response: jsonResponse(BuildReviewSchema) }),
 	contract({
 		method: 'POST', url: '/api/admin/direct-asset-upload-sessions', family: 'direct-asset-upload',
 		bodyBoundary: 'json', responseBoundary: 'json', params: EmptyObjectSchema, querystring: EmptyObjectSchema,

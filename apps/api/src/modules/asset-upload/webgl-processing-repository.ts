@@ -1,3 +1,4 @@
+import { reviewClaimFilter } from './review-claim.js';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.js';
 import { withAssetMutationTransaction } from '../assets/mutation-transaction.js';
 import { queueDurableDeletions, type DurableDeletionTarget } from '../orphan/outbox.js';
@@ -154,7 +155,7 @@ function invalidCanonicalSession(session: {
  * Processing-only persistence adapter.  The Fastify graph imports neither this
  * adapter nor WebGL processing; the standalone worker owns both capabilities.
  */
-export function createWebglProcessingRepository(client: PrismaClient): WebglProcessingPersistence {
+export function createWebglProcessingRepository(client: PrismaClient, options: { buildPackageReviewEnabled?: boolean } = {}): WebglProcessingPersistence {
 	return {
 		async claimVerifyingWebglSessions(input) {
 			const leaseMs = Math.max(30_000, input.leaseUntil.getTime() - Date.now());
@@ -164,6 +165,7 @@ export function createWebglProcessingRepository(client: PrismaClient): WebglProc
 					FROM "asset_upload_sessions" AS session
 					WHERE session."kind" = 'WEBGL'::"AssetUploadKind"
 						AND session."state" = 'VERIFYING'::"AssetUploadSessionState"
+						${reviewClaimFilter(options.buildPackageReviewEnabled === true)}
 						AND session."project_id" IS NOT NULL
 						AND session."exhibition_id" IS NULL
 						AND (session."validation_lease_until" IS NULL OR session."validation_lease_until" <= clock_timestamp())
@@ -292,7 +294,7 @@ export function createWebglProcessingRepository(client: PrismaClient): WebglProc
 					where: { id: session.projectId }, select: { currentWebglDeploymentId: true, submission: { select: { state: true } } },
 				});
 				const staging = project.submission?.state === 'PENDING'
-					? createCanonicalWebglStagingKeys(session.projectId, input.candidateDeploymentId)
+					? createCanonicalWebglStagingKeys(session.projectId, input.candidateDeploymentId, input.entryObjectKey.slice(input.publicPrefix.length))
 					: null;
 				const deployment = await tx.webglDeployment.create({
 					data: {

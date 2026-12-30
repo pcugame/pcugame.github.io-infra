@@ -186,7 +186,7 @@ export async function collectObjectReferences(
 			},
 		}),
 		client.assetUploadSession.findMany({
-			where: { state: { in: ['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING'] } },
+			where: { state: { in: ['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING', 'AWAITING_REVIEW'] } },
 			select: { id: true, bucket: true, objectKey: true },
 		}),
 		client.uploadIntent.findMany({
