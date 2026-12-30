@@ -385,3 +385,85 @@ only to new identities because PostgreSQL permits multiple NULLs; there is no
 legacy identity reconciliation. Do not modify historical migrations or bypass
 forward recovery after a migration attempt. This contract does not change worker,
 submission, or deployment ownership.
+
+## Multi-engine game and web build review
+
+The API retains the existing `GAME` and `WEBGL` kinds and direct multipart uploads.
+`BUILD_PACKAGE_REVIEW_ENABLED` defaults to `false`. With the flag off, new jobs
+use the previous GAME ZIP and Unity WebGL layout rules. The worker still leaves
+previously reviewed generations for a review-enabled worker.
+
+### Deployment and recovery
+
+1. Back up the database and use the normal release migration gates. Ship both
+   `20261016000000_build_review_state_expand` and `20261016000100_build_review_expand`
+   before any updated API or worker starts, even if review is initially off. The
+   first commits the enum value used by the second. The second adds reviews,
+   binds file access grants to reviews, replaces the active slot index and updates
+   the submission trigger. Plan a window for the index rebuild and table locks.
+   Check the applied migration names. Later migration timestamps can already be
+   present on an upgraded Uppy installation.
+2. Keep Prisma connections on UTC. The existing adapter appends `-c timezone=UTC`
+   to the connection options. Worker leases compare database time against UTC
+   timestamps. Check the connection setting if valid jobs immediately lose leases.
+3. Deploy the API image, GAME validation worker, WebGL worker and other consumers
+   together. Confirm the [UE inspector](../tools/ue-inspector/README.md) check
+   passed for the release image on your target architecture. Deploy a web client
+   that recognizes `AWAITING_REVIEW`. Old workers
+   can claim an approved `VERIFYING` session without the new checks. Drain them
+   before switching the common runtime setting to `BUILD_PACKAGE_REVIEW_ENABLED=true`.
+   Verify `GET /api/public/upload-config` returns `buildPackageReviewEnabled: true`.
+4. Verify that a known Unity ZIP still works. Submit a test ZIP with two canvas
+   HTML files, observe the review queue, choose an entry, and check that only a
+   new successful validation makes the asset ready. Exercise rejection and
+   cancellation with disposable test data. Dedicated browser playback also needs
+   `WEBGL_PLAY_ENABLED` and the configured isolated asset origin and gateway.
+   External connection approval remains a separate operation.
+5. To disable new inspections, pause intake and finish pending decisions while
+   all workers still support review. Wait for approved generations to leave
+   `VERIFYING`. If the setting was disabled early, enable the same release on the
+   worker fleet again and let validation resume. Leave the expanded database
+   intact. Use forward recovery after a migration attempt. Never mark a source
+   READY manually or remove a protected source to release a slot.
+
+Use this read-only query to identify held jobs and approved rechecks.
+
+```sql
+SELECT s.id, s.project_id, s.kind, s.generation, s.state,
+       r.decision, r.created_at, r.decided_at, s.validation_lease_until
+FROM asset_upload_sessions AS s
+LEFT JOIN build_reviews AS r ON r.session_id = s.id AND r.generation = s.generation
+WHERE s.state = 'AWAITING_REVIEW'
+   OR (s.state = 'VERIFYING' AND r.decision = 'APPROVED')
+ORDER BY r.created_at;
+```
+
+### Operator decisions
+
+- `PASS` means the structural checks recognized a supported export. `REVIEW`
+  releases the worker lease and holds the immutable source without expiring it
+  under the ordinary upload TTL. The submission item remains `VERIFYING` and
+  carries `awaitingReview`. Students can return to the saved draft. Monitor the
+  oldest pending review and protected bucket space.
+- ADMIN and OPERATOR can open `/admin/build-reviews` or the project-specific
+  panel. The queue shows the oldest 100 requests. Inspect the evidence, file
+  list and entry candidates. Approval and rejection both require a reason.
+  The student sees the rejection reason. Never open untrusted executables on
+  an operator workstation. Structure checks do not establish malware safety.
+- Request a protected source through the panel. The file service accepts the
+  explicit review download target and rechecks the staff session, source,
+  generation, ban and pending decision on issue, renewal and gateway access.
+  Downloads use a short-lived file token. Do not share it or copy it into logs.
+- Approval returns that generation to `VERIFYING`. The worker streams the same
+  original again, checks identity, ZIP bounds, entry and required resources, and
+  commits through the existing project and generation checks. Draft web files
+  stay protected until the normal publication job copies them. A review cannot
+  authorize a different file, bypass an explicit structural rejection, approve
+  external network origins or publish a draft directly.
+- Rejection or owner cancellation releases the slot and queues durable cleanup.
+  A confirmed rejection allows an explicit replacement ZIP. Repeating the same
+  decision is idempotent. On HTTP 409 refresh the record before deciding again.
+  Infrastructure failures use the existing worker retry and retention policy.
+
+See [validation scope and local checks](architecture/upload-validation.md#다중-엔진-빌드-검사)
+for fixtures and the limits of the current engine adapters.
