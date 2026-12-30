@@ -199,6 +199,7 @@ export type ProjectSubmissionManifestItem = {
 export type ProjectSubmissionItemStatus = ProjectSubmissionManifestItem & {
 	id: string;
 	state: 'EXPECTED' | 'UPLOADING' | 'VERIFYING' | 'READY' | 'FAILED' | 'CANCELLED';
+	awaitingReview?: boolean;
 	sessionId?: string;
 	generation?: number;
 	failureReason?: string;

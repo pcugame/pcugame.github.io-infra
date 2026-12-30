@@ -80,7 +80,7 @@ export const DirectAssetUploadCompleteRequestSchema = z.object({
 export type DirectAssetUploadCompleteRequest = z.infer<typeof DirectAssetUploadCompleteRequestSchema>;
 
 export const DirectAssetUploadCompletionResponseSchema = z.object({
-	status: z.enum(['VERIFYING', 'READY']),
+	status: z.enum(['VERIFYING', 'AWAITING_REVIEW', 'READY']),
 	sessionId: z.string(),
 	generation: z.number().int().positive(),
 	sizeBytes: z.number().int().positive(),
@@ -93,7 +93,7 @@ export const DirectAssetUploadCreationSchema = z.object({
 	sessionId: z.string(),
 	owner: OwnerSchema,
 	kind: KindSchema,
-	state: z.enum(['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING', 'READY', 'REJECTED', 'CANCELLED', 'EXPIRED']),
+	state: z.enum(['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING', 'AWAITING_REVIEW', 'READY', 'REJECTED', 'CANCELLED', 'EXPIRED']),
 	generation: z.number().int().positive(),
 	partSizeBytes: z.number().int().positive(),
 	totalParts: z.number().int().positive(),
@@ -110,6 +110,11 @@ export const DirectAssetUploadStatusSchema = DirectAssetUploadCreationSchema
 		projectId: z.number().int().positive().optional(),
 		exhibitionId: z.number().int().positive().optional(),
 		originalName: z.string(),
+		review: z.object({
+			id: z.string().uuid(),
+			decision: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']),
+			reason: z.string().nullable(),
+		}).optional(),
 		totalBytes: z.number().int().positive(),
 		parts: z.array(PartSchema),
 	});
