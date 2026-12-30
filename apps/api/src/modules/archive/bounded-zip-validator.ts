@@ -2,6 +2,7 @@ import { ZipValidationError, ZipValidationAbortedError } from '../../shared/arch
 export { ZipValidationError, ZipValidationAbortedError } from '../../shared/archive-errors.js';
 import { open, type FileHandle } from 'node:fs/promises';
 import { posix as pathPosix, win32 as pathWin32 } from 'node:path';
+import { crc32 } from 'node:zlib';
 import yauzl, {
 	getFileNameLowLevel,
 	parseExtraFields,
@@ -470,24 +471,6 @@ function assertMagic(entries: StructuralEntry[]): void {
 	}
 }
 
-const CRC32_TABLE = (() => {
-	const table = new Uint32Array(256);
-	for (let index = 0; index < 256; index += 1) {
-		let value = index;
-		for (let bit = 0; bit < 8; bit += 1) {
-			value = (value & 1) !== 0 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
-		}
-		table[index] = value >>> 0;
-	}
-	return table;
-})();
-
-function updateCrc32(state: number, chunk: Buffer): number {
-	let next = state;
-	for (const byte of chunk) next = CRC32_TABLE[(next ^ byte) & 0xff]! ^ (next >>> 8);
-	return next >>> 0;
-}
-
 function entryMatches(entry: Entry, expected: StructuralEntry): boolean {
 	return entry.fileName === expected.path
 		&& entry.relativeOffsetOfLocalHeader === expected.localHeaderOffset
@@ -518,7 +501,7 @@ async function decodeEntry(
 	signal?.addEventListener('abort', onAbort, { once: true });
 	if (signal?.aborted) onAbort();
 	let decodedBytes = 0;
-	let crcState = 0xffffffff;
+	let actualCrc32 = 0;
 	try {
 		for await (const raw of stream) {
 			throwIfAborted(signal);
@@ -529,7 +512,7 @@ async function decodeEntry(
 				|| decodedBytes > expected.uncompressedSize) {
 				throw new ZipValidationError(`ZIP entry actual expansion exceeds its bound: ${expected.path}`);
 			}
-			crcState = updateCrc32(crcState, chunk);
+			actualCrc32 = crc32(chunk, actualCrc32);
 		}
 	} catch (error) {
 		if (signal?.aborted) throw abortFailure ?? abortError(signal);
@@ -548,7 +531,6 @@ async function decodeEntry(
 	if (decodedBytes !== expected.uncompressedSize) {
 		throw new ZipValidationError(`ZIP entry decoded size does not match metadata: ${expected.path}`);
 	}
-	const actualCrc32 = (crcState ^ 0xffffffff) >>> 0;
 	if (actualCrc32 !== expected.crc32) {
 		throw new ZipValidationError(`ZIP entry CRC32 mismatch: ${expected.path}`);
 	}

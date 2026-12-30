@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { brotliCompressSync, deflateRawSync, gzipSync } from 'node:zlib';
+import { brotliCompressSync, crc32, deflateRawSync, gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	encodePersistedSourceIdentityManifest,
@@ -30,24 +30,6 @@ const tempRoots: string[] = [];
 afterEach(async () => {
 	await Promise.all(tempRoots.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
-
-const CRC32_TABLE = (() => {
-	const table = new Uint32Array(256);
-	for (let index = 0; index < table.length; index += 1) {
-		let value = index;
-		for (let bit = 0; bit < 8; bit += 1) {
-			value = (value & 1) !== 0 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
-		}
-		table[index] = value >>> 0;
-	}
-	return table;
-})();
-
-function crc32(bytes: Buffer): number {
-	let value = 0xffffffff;
-	for (const byte of bytes) value = CRC32_TABLE[(value ^ byte) & 0xff]! ^ (value >>> 8);
-	return (value ^ 0xffffffff) >>> 0;
-}
 
 function storedZip(entries: Array<{ name: string; body: string | Buffer; deflate?: boolean }>): Buffer {
 	const locals: Buffer[] = [];
@@ -374,7 +356,7 @@ describe('canonical WebGL processing', () => {
 			wakeMaintenance: vi.fn(),
 		});
 
-		await service.createWebglSession({ id: 11, role: 'USER' }, 7, {
+		await service.createSession({ id: 11, role: 'USER' }, { owner: { type: 'PROJECT', id: 7 }, kind: 'WEBGL', clientUploadId: crypto.randomUUID(),
 			originalName: 'webgl.zip', totalBytes: state.bytes.length,
 			sourceIdentityAlgorithm: proof.sourceIdentityAlgorithm,
 			sourceIdentity: proof.sourceIdentity,

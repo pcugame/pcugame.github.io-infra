@@ -2,7 +2,7 @@ import { runVotingSmoke } from './smoke-voting.mjs';
 import { request as httpRequest } from 'node:http';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { brotliCompressSync, gzipSync } from 'node:zlib';
+import { brotliCompressSync, crc32, gzipSync } from 'node:zlib';
 
 const apiBase = process.env.INTEGRATION_API_BASE_URL || 'http://localhost:4000';
 const webBase = process.env.INTEGRATION_WEB_BASE_URL || 'http://localhost:5173';
@@ -162,17 +162,6 @@ function signIntegrationObject(method, originUrl, bucket, key) {
   const signingKey = hmacSha256(serviceKey, 'aws4_request');
   const signature = createHmac('sha256', signingKey).update(stringToSign).digest('hex');
   return `${originUrlObject.origin}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`;
-}
-
-function crc32(input) {
-  let crc = 0xffffffff;
-  for (const byte of input) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit += 1) {
-      crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
-    }
-  }
-  return (crc ^ 0xffffffff) >>> 0;
 }
 
 /** Create a small standards-compliant ZIP with stored entries for integration uploads. */
