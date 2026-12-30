@@ -284,6 +284,8 @@ export default function AdminYearsPage() {
 					<details className="exhibition-export admin-card">
 						<summary>연도별 NAS 내보내기</summary>
 						<p className="field-hint">
+							업로드한 원본과 현재 웹 빌드의 원본 ZIP만 저장합니다.
+							파일명에 팀원의 학번과 이름, 작품명, 자료 종류가 포함되므로 공유할 때 주의하세요.{' '}
 							선택한 연도의 모든 전시회를 포함합니다. 실제 대상 작품·파일 수는
 							서버에서 계산하며 목록의 작품 수와 다를 수 있습니다.
 						</p>
