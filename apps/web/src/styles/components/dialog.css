@@ -1,4 +1,23 @@
-/* Native dialogs stay mounted; display is changed only while open. */
+/* The root reserves desktop scrollbar space even after Radix locks scrolling.
+   Release it for full-screen backdrops, leaving dropdown anchors in place. */
+html:has(> body[data-scroll-locked] [aria-modal="true"]) { scrollbar-gutter: auto; }
+
+/* Radix mounts the overlay and its focus scope only for an open dialog. */
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: rgb(15 23 42 / 42%);
+  backdrop-filter: blur(3px);
+}
+.dialog-content-host,
+.dialog-content-host > div { display: contents; }
+.dialog-overlay > [role="dialog"] { position: relative; }
 .dialog-frame {
   --dialog-width: 34rem;
   --dialog-padding: 1.25rem;
@@ -16,8 +35,7 @@
 }
 .dialog-frame--sm { --dialog-width: 32rem; }
 .dialog-frame--lg { --dialog-width: 62rem; }
-.dialog-frame[open] { display: flex; flex-direction: column; }
-.dialog-frame::backdrop { background: rgb(15 23 42 / 42%); backdrop-filter: blur(3px); }
+.dialog-frame { display: flex; flex-direction: column; }
 .dialog-frame__header,
 .dialog-frame__footer {
   flex-shrink: 0;
@@ -31,6 +49,12 @@
 .dialog-frame__header { border-bottom: 1px solid var(--color-border); }
 .dialog-frame__footer { justify-content: flex-end; gap: .5rem; border-top: 1px solid var(--color-border); }
 .dialog-frame__body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--dialog-padding); }
+.confirmation-overlay { z-index: 10010; background: rgb(15 23 42 / 60%); }
+.confirmation-dialog { --dialog-width: 28rem; word-break: keep-all; overflow-wrap: anywhere; }
+.confirmation-dialog h2 { margin: 0 0 .75rem; font-size: 1.125rem; line-height: 1.45; }
+.confirmation-dialog p { margin: 0; line-height: 1.65; white-space: pre-line; }
+.confirmation-dialog ul { margin-block: 0 .75rem; padding-inline-start: 1.25rem; }
+
 @media (max-width: 50em) {
   .dialog-frame { --dialog-padding: 1rem; }
 }

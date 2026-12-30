@@ -22,18 +22,6 @@ beforeEach(async () => {
 			},
 		},
 	});
-	Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-		configurable: true,
-		value: function (this: HTMLDialogElement) {
-			this.open = true;
-		},
-	});
-	Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-		configurable: true,
-		value: function (this: HTMLDialogElement) {
-			this.open = false;
-		},
-	});
 	document.cookie = 'pcu_vote_participant=; Max-Age=0; Path=/';
 	await resetMockState();
 });
@@ -86,7 +74,8 @@ describe('voting browser state and HTTP mock', () => {
 			screen.getAllByRole('button', { name: /작품 \d/ }).map((b) => b.getAttribute('aria-label')),
 		).toEqual(order);
 		fireEvent.click(screen.getByText('투표 완료'));
-		expect(await screen.findByRole('dialog')).toBeTruthy();
+		expect(await screen.findByRole('alertdialog', { name: '이 작품에 투표하시겠습니까?' })).toBeTruthy();
+		expect(document.activeElement).toBe(screen.getByRole('button', { name: '돌아가기' }));
 		fireEvent.click(screen.getByText('최종 제출'));
 		expect(await screen.findByText('참여해주셔서 감사합니다!')).toBeTruthy();
 		mounted.unmount();

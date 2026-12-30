@@ -1,4 +1,4 @@
-import { ProgressBar } from '../ui';
+import { DialogFrame, DialogTitle, DialogDescription, ProgressBar } from '../ui';
 import { usePreventWindowClose } from './usePreventWindowClose';
 
 interface UploadProgressModalProps {
@@ -8,6 +8,7 @@ interface UploadProgressModalProps {
 	loadedBytes?: number;
 	totalBytes?: number;
 	status?: string;
+	phase?: string;
 }
 
 function formatBytes(bytes?: number): string {
@@ -23,6 +24,7 @@ export function UploadProgressModal({
 	loadedBytes,
 	totalBytes,
 	status,
+	phase,
 }: UploadProgressModalProps) {
 	usePreventWindowClose(open);
 
@@ -32,25 +34,23 @@ export function UploadProgressModal({
 	const hasKnownTotal = totalBytes != null && totalBytes > 0;
 
 	return (
-		<div className="upload-progress-modal" role="presentation">
-			<div className="upload-progress-modal__panel" role="dialog" aria-modal="true" aria-label={title}>
-				<div className="upload-progress-modal__head">
-					<strong>{title}</strong>
-					<span>진행 중</span>
-				</div>
-				<ProgressBar className="upload-progress-modal__progress" aria-label={title} value={hasKnownTotal ? safePercent : undefined} />
-				<div className="upload-progress-modal__meta">
-					<span>{hasKnownTotal ? `${safePercent}%` : '전송 준비 중'}</span>
-					{hasKnownTotal && (
-						<span>
-							{formatBytes(loadedBytes)} / {formatBytes(totalBytes)}
-						</span>
-					)}
-				</div>
-				<p className="upload-progress-modal__status">
-					{status ?? '업로드가 끝날 때까지 이 창을 닫거나 새로고침하지 마세요.'}
-				</p>
+		<DialogFrame size="custom" overlayClassName="upload-progress-modal" className="upload-progress-modal__panel">
+			<div className="upload-progress-modal__head">
+				<DialogTitle asChild><strong>{title}</strong></DialogTitle>
+				<span>{phase ?? '진행 중'}</span>
 			</div>
-		</div>
+			<ProgressBar className="upload-progress-modal__progress" aria-label={title} value={hasKnownTotal ? safePercent : undefined} />
+			<div className="upload-progress-modal__meta">
+				<span>{hasKnownTotal ? `${safePercent}%` : phase ?? '전송 준비 중'}</span>
+				{hasKnownTotal && (
+					<span>
+						{formatBytes(loadedBytes)} / {formatBytes(totalBytes)}
+					</span>
+				)}
+			</div>
+			<DialogDescription className="upload-progress-modal__status" role="status">
+				{status ?? '업로드가 끝날 때까지 이 창을 닫거나 새로고침하지 마세요.'}
+			</DialogDescription>
+		</DialogFrame>
 	);
 }

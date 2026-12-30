@@ -32,7 +32,6 @@ describe('AdminBannedIpsPage', () => {
   it('previews the normalized CIDR and registers it only after confirmation', async () => {
     mocks.list.mockResolvedValue({ items: [] });
     mocks.create.mockResolvedValue({ id: 2, ip: '2001:db8::/64', reason: 'abuse', createdAt: '2026-09-28T00:00:00.000Z', source: 'MANUAL', active: true, disabledAt: null });
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     renderPage();
     await screen.findByText('차단된 IP가 없습니다.');
@@ -41,13 +40,14 @@ describe('AdminBannedIpsPage', () => {
     expect(await screen.findByText('2001:db8::/64')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '차단 등록' }));
 
-    await waitFor(() => expect(window.confirm).toHaveBeenCalledWith('보호 자산 다운로드에 2001:db8::/64 대역을 차단하시겠습니까?'));
+    expect(screen.getByRole('alertdialog', { name: '보호 자산 다운로드에 2001:db8::/64 대역을 차단하시겠습니까?' })).toBeTruthy();
+    expect(mocks.create).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '차단' }));
     await waitFor(() => expect(mocks.create).toHaveBeenCalledWith({ ip: '2001:db8::/64', reason: 'abuse' }));
   });
 
   it('rejects invalid targets and leaves registration unchanged when confirmation is cancelled', async () => {
     mocks.list.mockResolvedValue({ items: [] });
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
     renderPage();
     await screen.findByText('차단된 IP가 없습니다.');
     fireEvent.change(screen.getByLabelText('IP 주소 또는 CIDR'), { target: { value: 'example.com:443' } });
@@ -57,7 +57,8 @@ describe('AdminBannedIpsPage', () => {
     expect((screen.getByRole('button', { name: '차단 등록' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('사유'), { target: { value: 'abuse' } });
     fireEvent.click(screen.getByRole('button', { name: '차단 등록' }));
-    expect(window.confirm).toHaveBeenCalledWith('보호 자산 다운로드에 192.0.2.0/24 대역을 차단하시겠습니까?');
+    expect(screen.getByRole('alertdialog', { name: '보호 자산 다운로드에 192.0.2.0/24 대역을 차단하시겠습니까?' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
     expect(mocks.create).not.toHaveBeenCalled();
   });
 

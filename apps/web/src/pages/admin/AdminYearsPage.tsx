@@ -1,3 +1,4 @@
+import { useConfirmation } from '../../components/ui/useConfirmation';
 import { AwardSettings } from '../../features/admin/awards/AwardSettings';
 import {
 	Button,
@@ -109,16 +110,19 @@ export default function AdminYearsPage() {
 	const isAnyExporting =
 		exportMutation.isPending || (exportJobId !== null && !isCurrentJobTerminal);
 
+	const { requestConfirmation, confirmation } = useConfirmation();
 	const handleExport = (year: number) => {
-		if (
-			!window.confirm(
-				`${year}년의 모든 전시회(${(data?.items ?? []).filter((item) => item.year === year).length}개)를 포함해 NAS로 내보내시겠습니까?\n\n실제 대상 작품·파일 수는 서버가 준비 과정에서 계산합니다. 목록의 작품 수와 다를 수 있습니다.\n\n대용량 파일 다운로드가 포함되어 수 분이 소요될 수 있습니다.`,
-			)
-		)
-			return;
-		setExportError(null);
-		setModalYear(year);
-		exportMutation.mutate(year);
+		const count = (data?.items ?? []).filter(item => item.year === year).length;
+		requestConfirmation({
+			title: `${year}년의 모든 전시회(${count}개)를 포함해 NAS로 내보내시겠습니까?`,
+			description: '실제 대상 작품·파일 수는 서버가 준비 과정에서 계산합니다. 목록의 작품 수와 다를 수 있습니다.\n\n대용량 파일 다운로드가 포함되어 수 분이 소요될 수 있습니다.',
+			action: 'NAS로 내보내기',
+			onConfirm: () => {
+				setExportError(null);
+				setModalYear(year);
+				exportMutation.mutate(year);
+			},
+		});
 	};
 
 	const handleModalClose = () => {
@@ -200,26 +204,17 @@ export default function AdminYearsPage() {
 		},
 	});
 	const handleDelete = (year: AdminExhibitionItem) => {
-		if (
-			window.confirm(
-				`"${year.title || '제목 없는 전시회'}" (${year.year}년) 전시회를 삭제하시겠습니까?\n\n전시회와 등록된 작품 ${year.projectCount}개가 함께 삭제됩니다. 전시회 포스터와 작품에 제출된 파일(WebGL 배포 파일 포함)도 서버의 삭제 작업으로 순차 정리됩니다. 진행 중인 작품 업로드도 정리 대상입니다. 되돌릴 수 없습니다.`,
-			)
-		) {
-			setNotice('');
-			deleteMutation.mutate(year.id);
-		}
+		requestConfirmation({
+			title: `"${year.title || '제목 없는 전시회'}" (${year.year}년) 전시회를 삭제하시겠습니까?`,
+			description: `전시회와 등록된 작품 ${year.projectCount}개가 함께 삭제됩니다. 전시회 포스터와 작품에 제출된 파일(WebGL 배포 파일 포함)도 서버의 삭제 작업으로 순차 정리됩니다. 진행 중인 작품 업로드도 정리 대상입니다. 되돌릴 수 없습니다.`,
+			action: '전시회 삭제', destructive: true,
+			onConfirm: () => {
+				setNotice('');
+				deleteMutation.mutate(year.id);
+			},
+		});
 	};
-	const closeSettings = () => {
-		const id = editingId;
-		setEditingId(null);
-		requestAnimationFrame(() =>
-			document
-				.querySelector<HTMLButtonElement>(
-					`#exhibition-${id} .exhibition-summary > button`,
-				)
-				?.focus(),
-		);
-	};
+	const closeSettings = () => setEditingId(null);
 	const selectExhibition = (id: number) => {
 		deleteMutation.reset();
 		if (editingId === id) {
@@ -252,6 +247,7 @@ export default function AdminYearsPage() {
 
 	return (
 		<div className="admin-years-page">
+			{confirmation}
 			{error && data && (
 				<ErrorMessage error={error} onReset={() => refetch()} />
 			)}

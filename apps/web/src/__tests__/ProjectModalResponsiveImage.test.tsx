@@ -141,13 +141,13 @@ describe('ProjectModal responsive images', () => {
 			playbacks: [{ profile: 'native', quality: 'max', status: 'READY', mimeType: 'video/mp4',
 				url: 'https://videos.test/native.mp4', frameRate: 60, width: 1920, height: 1080 }],
 		}] });
-		const { container } = renderModal();
+		const { baseElement: container } = renderModal();
 		await waitFor(() => expect(container.querySelector('source')?.src).toBe('https://videos.test/native.mp4'));
 	});
 
 	it('uses shared candidates for media and tabs, then the original in lightbox', async () => {
 		mocks.getProjectDetail.mockResolvedValue(project);
-		const { container } = renderModal();
+		const { baseElement: container } = renderModal();
 
 		await waitFor(() => {
 			expect(container.querySelector('.modal-visual__img')).not.toBeNull();
@@ -183,7 +183,7 @@ describe('ProjectModal responsive images', () => {
 				{ ...(legacy ? {} : { assetId: 22, sortOrder: 1, role: 'ADDITIONAL' }), url: 'https://videos.test/additional.mp4', mimeType: 'video/mp4' },
 			],
 		});
-		const { container } = renderModal();
+		const { baseElement: container } = renderModal();
 
 		await screen.findByRole('button', { name: '동영상' });
 		fireEvent.click(screen.getByRole('button', { name: '동영상' }));

@@ -53,8 +53,6 @@ function renderPlayPage() {
 
 describe('WebGL public frontend', () => {
 	beforeEach(() => {
-		Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function(this: HTMLDialogElement) { this.setAttribute('open', ''); } });
-		Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function(this: HTMLDialogElement) { this.removeAttribute('open'); } });
 		mocks.getProjectDetail.mockReset();
 		mocks.graphics.mockReset().mockReturnValue('available');
 	});
@@ -64,11 +62,12 @@ describe('WebGL public frontend', () => {
 		mocks.getProjectDetail.mockResolvedValue(project('https://assets.example.com/play/game/index.html'));
 		renderPlayPage();
 		const originalFrame = await screen.findByTitle('웹 게임 WebGL 플레이어');
-		const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
 		fireEvent.click(screen.getByRole('button', { name: '게임 다시 시작' }));
 		expect(screen.getByTitle('웹 게임 WebGL 플레이어')).toBe(originalFrame);
-		confirm.mockReturnValue(true);
+		fireEvent.click(screen.getByRole('button', { name: '취소' }));
+		expect(screen.getByTitle('웹 게임 WebGL 플레이어')).toBe(originalFrame);
 		fireEvent.click(screen.getByRole('button', { name: '게임 다시 시작' }));
+		fireEvent.click(screen.getByRole('button', { name: '다시 시작' }));
 		const restartedFrame = screen.getByTitle('웹 게임 WebGL 플레이어');
 		expect(restartedFrame).not.toBe(originalFrame);
 		expect(restartedFrame.getAttribute('src')).toBe(originalFrame.getAttribute('src'));
@@ -90,13 +89,13 @@ describe('WebGL public frontend', () => {
 		mocks.getProjectDetail.mockResolvedValue(project('https://assets.example.com/game/'));
 		renderPlayPage();
 		await screen.findByRole('heading', { name: '그래픽 가속 설정을 확인해 주세요' });
-		expect(screen.getByRole('dialog', { name: '그래픽 가속 설정을 확인해 주세요' }).hasAttribute('open')).toBe(true);
-		expect(document.body.style.overflow).toBe('hidden');
+		expect(screen.getByRole('dialog', { name: '그래픽 가속 설정을 확인해 주세요' }).matches('[data-state=open]')).toBe(true);
+		expect(document.body.hasAttribute('data-scroll-locked')).toBe(true);
 		expect(screen.queryByTitle(/WebGL 플레이어/)).toBeNull();
 		fireEvent.click(screen.getByRole('button', { name: '그래도 실행' }));
 		expect(screen.getByTitle('웹 게임 WebGL 플레이어')).toBeTruthy();
 		expect(screen.queryByRole('dialog')).toBeNull();
-		expect(document.body.style.overflow).not.toBe('hidden');
+		expect(document.body.hasAttribute('data-scroll-locked')).toBe(false);
 	});
 
 	it('checks again, retains the warning on failure, then starts when acceleration is available', async () => {
@@ -137,11 +136,11 @@ describe('WebGL public frontend', () => {
 		mocks.getProjectDetail.mockResolvedValue(project('https://assets.example.com/game/'));
 		renderPlayPage();
 		const dialog = await screen.findByRole('dialog');
-		if (method === 'escape') fireEvent(dialog, new Event('cancel', { bubbles: false, cancelable: true }));
+		if (method === 'escape') fireEvent.keyDown(dialog, { key: 'Escape' });
 		else fireEvent.click(screen.getByRole('button', { name: '플레이 취소하고 작품으로 돌아가기' }));
 		expect(await screen.findByText('detail')).toBeTruthy();
 		expect(screen.queryByTitle(/WebGL 플레이어/)).toBeNull();
-		expect(document.body.style.overflow).not.toBe('hidden');
+		expect(document.body.hasAttribute('data-scroll-locked')).toBe(false);
 	});
 
 	it('enlarges the settings screenshot and closes only the image on Escape', async () => {
@@ -151,11 +150,11 @@ describe('WebGL public frontend', () => {
 		renderPlayPage();
 		fireEvent.click(await screen.findByRole('button', { name: '설정 화면 크게 보기' }));
 		const imageDialog = screen.getByRole('dialog', { name: '브라우저 설정 화면' });
-		expect(screen.getAllByRole('dialog')).toHaveLength(2);
-		fireEvent(imageDialog, new Event('cancel', { bubbles: false, cancelable: true }));
+		expect(screen.getAllByRole('dialog', { hidden: true })).toHaveLength(2);
+		fireEvent.keyDown(imageDialog, { key: 'Escape' });
 		expect(screen.queryByRole('dialog', { name: '브라우저 설정 화면' })).toBeNull();
 		expect(screen.getByRole('dialog', { name: '그래픽 가속 설정을 확인해 주세요' })).toBeTruthy();
-		expect(document.body.style.overflow).toBe('hidden');
+		expect(document.body.hasAttribute('data-scroll-locked')).toBe(true);
 		expect(screen.queryByTitle(/WebGL 플레이어/)).toBeNull();
 	});
 

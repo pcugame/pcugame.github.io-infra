@@ -2,7 +2,6 @@
 import { resetDirectUploadTasksForTests } from '../lib/upload/directUploadTask';
 afterEach(resetDirectUploadTasksForTests);
 
-import './helpers/dialog';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -161,14 +160,14 @@ describe.each(['admin', 'user'] as const)('%s registration shared layout', (mode
 			fireEvent.click(trigger);
 			const dialog = screen.getByRole('dialog', { name: label });
 			expect(container.contains(dialog)).toBe(false);
-			expect(document.body.style.overflow).toBe('hidden');
+			expect(document.body.hasAttribute('data-scroll-locked')).toBe(true);
 			const close = within(dialog).getByRole('button', { name: '도움말 닫기' });
 			expect(document.activeElement).toBe(close);
 			if (label === '포스터 사용 방법') fireEvent.click(close);
 			else fireEvent.keyDown(document, { key: 'Escape' });
 			expect(screen.queryByRole('dialog')).toBeNull();
-			expect(document.activeElement).toBe(trigger);
-			expect(document.body.style.overflow).toBe('');
+			await waitFor(() => expect(document.activeElement).toBe(trigger));
+			expect(document.body.hasAttribute('data-scroll-locked')).toBe(false);
 		}
 		expect(inputClicks.every((click) => click.mock.calls.length === 0)).toBe(true);
 		expect(controls.submit).not.toHaveBeenCalled();
@@ -197,7 +196,10 @@ describe.each(['admin', 'user'] as const)('%s registration shared layout', (mode
 		expect(screen.getByText('game.zip')).toBeTruthy();
 		fireEvent.click(trigger);
 		expect(within(screen.getByRole('dialog')).getByRole('button', { name: '이전' }).hasAttribute('disabled')).toBe(true);
-		fireEvent.click(screen.getByRole('dialog').parentElement!);
+		const backdrop = screen.getByRole('dialog').parentElement!;
+		await act(async () => { await new Promise(resolve => setTimeout(resolve)); });
+		fireEvent.pointerDown(backdrop, { button: 0 });
+		fireEvent.click(backdrop);
 		expect(screen.queryByRole('dialog')).toBeNull();
 		expect(controls.submit).not.toHaveBeenCalled();
 		expect(controls.upload).not.toHaveBeenCalled();

@@ -2,7 +2,6 @@
 import { resetDirectUploadTasksForTests } from '../lib/upload/directUploadTask';
 afterEach(resetDirectUploadTasksForTests);
 
-import './helpers/dialog';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -211,7 +210,7 @@ describe('submission studio', () => {
 		expect(next.classList.contains('is-ready')).toBe(false);
 		select(container, 'materials', [new File(['image'], 'photo.png', { type: 'image/png' })]);
 		await waitFor(() => expect(next.classList.contains('is-ready')).toBe(false));
-		fireEvent.click(screen.getByRole('button', { name: 'photo.png 더보기' }));
+		fireEvent.keyDown(screen.getByRole('button', { name: 'photo.png 더보기' }), { key: 'Enter' });
   fireEvent.click(screen.getByRole('menuitem', { name: '선택 취소' }));
 		await waitFor(() => expect(next.classList.contains('is-ready')).toBe(false));
 		expect(controls.upload).not.toHaveBeenCalled();
@@ -436,7 +435,7 @@ describe.each(['user', 'admin'] as const)('%s optional submission assets', mode 
   expect(within(checklist).getByText('3 / 3')).toBeTruthy();
   select(container, entry.zone, [new File(['data'], entry.name)]);
   expect(within(checklist).getByText(entry.label).closest('li')?.textContent).toContain('선택 완료');
-  fireEvent.click(screen.getByRole('button', { name: `${entry.name} 더보기` }));
+  fireEvent.keyDown(screen.getByRole('button', { name: `${entry.name} 더보기` }), { key: 'Enter' });
   fireEvent.click(screen.getByRole('menuitem', { name: '선택 취소' }));
   expect(within(checklist).getByText(entry.label).closest('li')?.textContent).toContain('선택 안 함');
   await goTo(3);
@@ -493,7 +492,7 @@ it('shows the fourth-step preview at the public modal size with local media and 
 	expect(controls.upload).not.toHaveBeenCalled();
 	await goTo(2);
 	fireEvent.click(screen.getByRole('tab', { name: /^기타 자료/ }));
-	fireEvent.click(screen.getByRole('button', { name: 'first.png 더보기' }));
+	fireEvent.keyDown(screen.getByRole('button', { name: 'first.png 더보기' }), { key: 'Enter' });
 	fireEvent.click(screen.getByRole('menuitem', { name: '선택 취소' }));
 	expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:first.png');
 	expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:clip.mp4');
@@ -575,31 +574,29 @@ describe.each(['user', 'admin'] as const)('%s registration enhancements', mode =
 		expect(Array.from(container.querySelectorAll('.member-row input')).map(input => (input as HTMLInputElement).value)).toEqual(['', '', '', '']);
 	});
 	it('returns directly when pristine and confirms cancellation or approval for input', async () => {
-		const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
 		const { unmount } = mount(mode);
 		fireEvent.click(screen.getByRole('button', { name: backLabel }));
-		expect(confirm).not.toHaveBeenCalled();
+		expect(screen.queryByRole('alertdialog')).toBeNull();
 		expect(screen.getByTestId('location').textContent).toBe(mode === 'admin' ? '/admin/projects' : '/me/projects');
 		unmount();
 		mount(mode);
 		await enterMetadata();
 		fireEvent.click(screen.getByRole('button', { name: backLabel }));
-		expect(confirm).toHaveBeenCalledOnce();
+		expect(screen.getByRole('alertdialog', { name: '목록으로 돌아가시겠습니까?' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: '계속 작성' }));
 		expect(screen.getByTestId('location').textContent).toBe('/');
-		confirm.mockReturnValue(true);
 		fireEvent.click(screen.getByRole('button', { name: backLabel }));
+		fireEvent.click(screen.getByRole('button', { name: '목록으로 돌아가기' }));
 		expect(screen.getByTestId('location').textContent).toBe(mode === 'admin' ? '/admin/projects' : '/me/projects');
-		confirm.mockRestore();
 	});
 	it('confirms leaving with only a selected file', async () => {
-		const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
 		const { container } = mount(mode);
 		await goTo(2);
 		select(container, 'native', [new File(['zip'], 'game.zip')]);
 		fireEvent.click(screen.getByRole('button', { name: backLabel }));
-		expect(confirm).toHaveBeenCalledOnce();
+		expect(screen.getByRole('alertdialog', { name: '목록으로 돌아가시겠습니까?' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: '계속 작성' }));
 		expect(screen.getByTestId('location').textContent).toBe('/');
-		confirm.mockRestore();
 	});
 	it.each([true, false])('follows visibility feature flag %s', enabled => {
 		controls.visibilityEnabled = enabled;
