@@ -118,8 +118,15 @@ export function createFileAccessService(repository: FileAccessRepository, config
    if(!assetId) throw forbidden();
    await checkDownload(assetId,representation?.role==='PLAYBACK'?'playback':'original',request.ip??'',actor??undefined);
   }
-  let publicAccess = false;
-  if (!reviewId) try {await authorize(target.bucket,target.objectKey,null);publicAccess=true;} catch { /* a session-bound capability is required */ }
+  // The initial authorization already ran as a guest for anonymous requests.
+  // Signed-in callers still need a separate anonymous check before sharing a URL.
+  let publicAccess = !reviewId && actor === null;
+  if (!reviewId && actor) {
+   try {
+    await authorize(target.bucket, target.objectKey, null);
+    publicAccess = true;
+   } catch { /* a session-bound capability is required */ }
+  }
   if (publicAccess && !deployment && target.bucket !== config.S3_BUCKET_PROTECTED) return {url:target.url.toString(),token:null,expiresAt:null};
   const sessionId = actor ? request.cookies[config.SESSION_COOKIE_NAME] : null;
   if (!publicAccess && !sessionId) throw forbidden();
