@@ -1,6 +1,17 @@
 # Build context: repo root (npm workspaces).
 # Built via .github/workflows/deploy-api.yml with context=. file=apps/api/Dockerfile
 
+# Pinned local-only metadata parser. Directory publish avoids native extraction on noexec /tmp.
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.401-noble@sha256:e70cdb7f80b0348f5cb85f19a8f670fca061f033d57eed12fa003d58b0e06317 AS ue-inspector
+WORKDIR /src
+ARG TARGETARCH
+COPY tools/ue-inspector/.vendor ./.vendor
+COPY tools/ue-inspector/UeInspector.csproj tools/ue-inspector/Program.cs tools/ue-inspector/packages.lock.json ./
+RUN case "$TARGETARCH" in amd64) ue_rid=linux-x64 ;; arm64) ue_rid=linux-arm64 ;; *) exit 1 ;; esac && \
+    dotnet restore UeInspector.csproj --locked-mode -p:RestorePackagesWithLockFile=true -p:CUE4PARSE_SKIP_NATIVE=true && \
+    dotnet publish UeInspector.csproj --no-restore -c Release -r "$ue_rid" --self-contained true -p:CUE4PARSE_SKIP_NATIVE=true -o /out && \
+    cp .vendor/LICENSE /out/CUE4Parse.LICENSE && cp .vendor/NOTICE /out/CUE4Parse.NOTICE
+
 # ── Stage 1: Install dependencies ──
 FROM node:26.12.1-bookworm-slim AS deps
 WORKDIR /app
@@ -62,6 +73,7 @@ RUN apt-get update && \
     groupadd --system --gid 1001 appgroup && \
     useradd --system --uid 1001 --gid appgroup --no-create-home --shell /usr/sbin/nologin appuser
 
+COPY --from=ue-inspector /out /opt/ue-inspector
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/apps/api/node_modules ./apps/api/node_modules
 COPY --from=builder /app/packages/contracts ./packages/contracts
