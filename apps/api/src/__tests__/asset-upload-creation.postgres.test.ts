@@ -4,6 +4,7 @@ import cookie from '@fastify/cookie';
 import { serializerCompiler, validatorCompiler } from '@fastify/type-provider-zod';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DirectAssetUploadCreationLookupSchema, DirectAssetUploadCreationSchema } from '@pcu/contracts';
+import { createPrismaClientForDatabase } from '../lib/prisma-client.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { createIsolatedMigratedDatabase } from './helpers/isolated-migrated-database.js';
 import { registerAuth } from '../plugins/auth.js';
@@ -146,6 +147,23 @@ describe.runIf(enabled)('durable direct upload creation HTTP contract (real Post
 		expect(DirectAssetUploadCreationLookupSchema.parse(observed.json().data)).toEqual({ status: 'OBSERVED', session: created });
 		expect(storage.createMultipart).toHaveBeenCalledOnce();
 		expect(await db.assetUploadSession.count({ where: { userId: actorId, clientUploadId: payload.clientUploadId } })).toBe(1);
+	});
+
+	it('keeps future UTC upload deadlines live on connections that start in Korea time', async () => {
+		const url = new URL(database.url);
+		url.searchParams.set('options', url.searchParams.get('options') + ' -c timezone=Asia/Seoul');
+		const regional = createPrismaClientForDatabase(url.toString());
+		try {
+			const p = await project();
+			const response = await post(p.id);
+			expect(response.statusCode, response.body).toBe(201);
+			const rows = await regional.$queryRaw<Array<{ live: boolean }>>`
+				SELECT "expires_at" > clock_timestamp() AS live FROM "asset_upload_sessions"
+				WHERE "id" = ${response.json().data.sessionId}`;
+			expect(rows).toEqual([{ live: true }]);
+		} finally {
+			await regional.$disconnect();
+		}
 	});
 
 	it('converges concurrent creates while the first S3 call is still in flight', async () => {
