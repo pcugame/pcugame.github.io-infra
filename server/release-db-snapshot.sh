@@ -194,6 +194,21 @@ FROM snapshot_migration_metrics;
 SQL
 }
 
+# Only the release path supplies the preflighted immutable image. The image
+# receives just the migration inventory over stdin, without credentials, a
+# database connection, network access, or access to the snapshot volume.
+rehearse_build_review() {
+  local image="$1"
+  [[ "$image" =~ ^ghcr\.io/pcugame/pcu-graduationproject-v2-api@sha256:[0-9a-f]{64}$ ]] || die "invalid rehearsal image"
+  [[ "$REHEARSAL_CREATED" == true && "$REHEARSAL_CONTAINER" == pcu-snapshot-restore-* && "$REHEARSAL_CONTAINER" != "$PG_CONTAINER" ]] || die "invalid restore target"
+  podman run --rm -i --pull=never --network none --read-only --memory 256m --pids-limit 64 \
+    --workdir /app/apps/api --entrypoint node "$image" dist-release/scripts/rehearse-build-review.js \
+    < "$SNAPSHOT_DIR/restored-migrations.json" > "$SNAPSHOT_DIR/build-review-rehearsal.sql" 2> "$SNAPSHOT_DIR/rehearsal-plan.stderr" || die "could not verify the pending migration set"
+  podman exec -i "$REHEARSAL_CONTAINER" psql -X -qAt --set ON_ERROR_STOP=1 -U snapshot_restore -d snapshot_restore \
+    < "$SNAPSHOT_DIR/build-review-rehearsal.sql" > "$SNAPSHOT_DIR/build-review-rehearsal.result" 2> "$SNAPSHOT_DIR/build-review-rehearsal.stderr" || die "build review migration failed in the disposable restore"
+  grep -Ex 'build_review_(rehearsal_verified|already_applied)' "$SNAPSHOT_DIR/build-review-rehearsal.result" || die "missing build review verification result"
+}
+
 assert_postgres_online
 umask 077
 mkdir -p -m 700 "$BACKUP_ROOT"
@@ -251,6 +266,10 @@ restore_migration_state || die "could not collect restored migration state"
 FAILED_STAGE="restored_migration_metrics"
 restore_migration_metrics || die "could not collect restored migration metrics"
 chmod 600 "$SNAPSHOT_DIR/restored-table-counts.json" "$SNAPSHOT_DIR/restored-migrations.json" "$SNAPSHOT_DIR/restored-migration-metrics.json"
+if [[ -n "${BUILD_REVIEW_REHEARSAL_IMAGE:-}" ]]; then
+  FAILED_STAGE="build_review_rehearsal"
+  rehearse_build_review "$BUILD_REVIEW_REHEARSAL_IMAGE"
+fi
 read_api_metadata
 
 DUMP_SHA256="$(awk '{print $1}' "${SNAPSHOT_DIR}/database.dump.sha256")"

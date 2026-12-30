@@ -12,6 +12,7 @@ const entries = [
   'dist/server.js',
   ...['game-validation', 'webgl', 'video', 'image', 'export', 'project-publication'].map(name => `dist/${name}-worker.js`),
   'dist-release/scripts/release-migrate.js',
+  'dist-release/scripts/rehearse-build-review.js',
   'dist-release/scripts/snapshot-garage-inventory.js',
 ];
 function write(root, path, contents = '// compiled entrypoint') {

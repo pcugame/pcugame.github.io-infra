@@ -46,13 +46,24 @@ case "$1" in
     if [[ "$joined" == *pg_isready* ]]; then exit 0; fi
     if [[ "$joined" == *pg_database_size* ]]; then printf 1024; exit 0; fi
     if [[ "$joined" == *psql* ]]; then
+      if [[ "$joined" == *build_review_payload* ]]; then
+        [[ "$2" == -i && "$3" == pcu-snapshot-restore-* && "$joined" == *'-d snapshot_restore'* ]] || exit 11
+        [[ "\${TEST_REHEARSAL_FAIL:-}" != 1 ]] || exit 12
+        if [[ "\${TEST_REHEARSAL_EMPTY:-}" != 1 ]]; then echo build_review_rehearsal_verified; fi
+        exit 0
+      fi
       if [[ "$joined" == *snapshot_table_counts* ]]; then printf '{"public.assets":2}\\n';
       elif [[ "$joined" == *snapshot_migration_metrics* ]]; then printf '[{"name":"pending","scope":"global","value":0,"last_observed_at":null}]\\n';
       else printf '[]\\n'; fi
       exit 0
     fi
     exit 0 ;;
-  run) printf 'container-id'; exit 0 ;;
+  run)
+    if [[ "$*" == *rehearse-build-review.js* ]]; then
+      [[ "$payload" == "[]" ]] || exit 13
+      echo build_review_payload
+    else printf 'container-id'; fi
+    exit 0 ;;
   rm) exit 0 ;;
   *) exit 1 ;;
 esac
@@ -133,6 +144,37 @@ test('removes only its generated rehearsal container and preserves a verified du
     assert.match(removals[0], /^rm -f pcu-snapshot-restore-[A-Za-z0-9]+$/);
   } finally { remove(result); }
 });
+
+const candidate = 'ghcr.io/pcugame/pcu-graduationproject-v2-api@sha256:' + 'a'.repeat(64);
+test('sends only history to the offline release image and runs its SQL in the disposable restore', () => {
+  const result = run({ BUILD_REVIEW_REHEARSAL_IMAGE: candidate });
+  try {
+    assert.equal(result.status, 0, result.stderr);
+    const plan = result.trace.find(line => line.includes('rehearse-build-review.js'));
+    assert.ok(plan.includes(candidate));
+    assert.match(plan, /--pull=never --network none --read-only/);
+    assert.doesNotMatch(plan, /--env|DATABASE_URL|--volume| -v |--mount|--pod/);
+    assert.match(result.stdout, /build_review_rehearsal_verified/);
+  } finally { remove(result); }
+});
+
+for (const invalid of [
+  { BUILD_REVIEW_REHEARSAL_IMAGE: 'api:latest' },
+  { TEST_REHEARSAL_FAIL: '1' },
+  { TEST_REHEARSAL_EMPTY: '1' },
+]) {
+  test('keeps the dump and blocks drain on ' + Object.keys(invalid)[0], () => {
+    const result = run({ BUILD_REVIEW_REHEARSAL_IMAGE: candidate, ...invalid });
+    try {
+      assert.notEqual(result.status, 0);
+      const snapshot = join(result.dir, 'backups', result.backupEntries[0]);
+      assert.equal(JSON.parse(readFileSync(join(snapshot, 'receipt.json'), 'utf8')).failure_stage, 'build_review_rehearsal');
+      assert.ok(statSync(join(snapshot, 'database.dump')).size > 0);
+      assert.ok(result.trace.some(line => line.startsWith('rm -f pcu-snapshot-restore-')));
+      assert.ok(!result.trace.some(line => /\b(stop|start|restart|kill)\b/.test(line)));
+    } finally { remove(result); }
+  });
+}
 
 test('rejects malformed source or container identifiers before dumping', () => {
   for (const [extra, args] of [

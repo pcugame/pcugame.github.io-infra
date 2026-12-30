@@ -45,7 +45,7 @@ case "$command" in
     bash "${DEPLOY_DIR}/ip-ban-audit.sh" before
     ;;
   backup)
-    bash "${DEPLOY_DIR}/release-db-snapshot.sh" "$RELEASE_SOURCE_SHA"
+    BUILD_REVIEW_REHEARSAL_IMAGE="$FINAL_IMAGE" bash "${DEPLOY_DIR}/release-db-snapshot.sh" "$RELEASE_SOURCE_SHA"
     node "${DEPLOY_DIR}/release-recovery.mjs" capture "${RELEASE_RUN_KEY:?}"
     deploy drain
     deploy backup "release-${RELEASE_SOURCE_SHA}"
