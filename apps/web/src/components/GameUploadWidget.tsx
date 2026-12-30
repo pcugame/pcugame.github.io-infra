@@ -1,3 +1,4 @@
+import { UppyFileInput } from './common/UppyPicker';
 import { ProgressBar } from './ui';
 import { usePreventWindowClose } from './common/usePreventWindowClose';
 import { useContext } from 'react';
@@ -240,8 +241,8 @@ function GameUploadSession({
 		};
 	}, [restoreTask, restoreRequired, acceptRestoredReady, isPendingCreate, handoff, directSessionStorageKey, forgetSession, markTerminalSession, reportCompletion, projectId, qc, rememberSession, uploadKind, getSaved, beginRun, isCurrentRun, finishRun, acceptReady]);
 
-	const handleFileChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
-		const selected = event.target.files?.[0] ?? null;
+	const handleFileChange = useCallback((files: File[]) => {
+		const selected = files[0] ?? null;
 		selectFiles(selected ? [selected] : []);
 		completionReported.current = false;
 		setFile(selected);
@@ -460,7 +461,7 @@ function GameUploadSession({
 			{(!compact || linear) && (state === 'idle' || state === 'error') && (
 				<div className="game-upload__file-input" hidden={linear}>
 					<label className="sr-only" htmlFor={fileInputId}>{labels.noun} ZIP 파일 선택</label>
-					<input id={fileInputId} type="file" accept=".zip,application/zip,application/x-zip-compressed" onChange={handleFileChange} />
+					<UppyFileInput id={fileInputId} accept=".zip,application/zip,application/x-zip-compressed" onFiles={handleFileChange} />
 					{file && <p className="game-upload__file-summary">{file.name} — {fileSizeMB}MB</p>}
 				</div>
 			)}

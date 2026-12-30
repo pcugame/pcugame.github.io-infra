@@ -1,3 +1,4 @@
+import { UppyFileInput } from '../../../components/common/UppyPicker';
 import { AwardColorEditor } from './AwardColorEditor';
 import { awardStyle, awardTone } from '../../../components/project/awardTone';
 import { matchesSearch } from '../../../lib/utils/search';
@@ -406,20 +407,17 @@ function AwardCard({
 					</>
 				}
 			>
-				<input
+				<UppyFileInput
 					ref={imageInput}
-					type="file"
+					disabled={uploadActive || busy}
 					accept="image/png,image/webp,image/jpeg"
 					hidden
 					aria-label={`${award.name} 이미지 파일`}
-					onChange={(event) => {
-						const files = Array.from(event.target.files ?? []);
-						if (!files.length) return;
+					onFiles={files => {
 						setUploadFiles(files);
 						setUploadAttempt((value) => value + 1);
 						setUploadActive(true);
 						setUploadOpen(true);
-						event.target.value = '';
 					}}
 				/>
 				<div className="award-upload-popup">

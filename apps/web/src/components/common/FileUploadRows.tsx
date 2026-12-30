@@ -1,3 +1,4 @@
+import { UppyFileInput } from './UppyPicker';
 import { useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 import { MaterialFileRow } from '../project/editor/MaterialFileRow';
 import { Button, ProgressBar, StatusBadge, type StatusBadgeProps } from '../ui';
@@ -26,11 +27,16 @@ export function FileUploadRow({ row, queue, disabled = false, material = false }
  useEffect(() => { report?.(row.id, { loaded, total, count: 1, percent }); }, [report, row.id, loaded, total, percent]);
  useEffect(() => () => { report?.(row.id, null); }, [report, row.id]);
  const source = (!row.file || row.phase === 'failed') && ['waiting', 'failed', 'cancelled'].includes(row.phase);
+ const sourcePicker = source && <>
+  <Button variant="secondary" size="small" disabled={disabled} aria-label={`${row.name} 원본 선택`} onClick={() => fileInput.current?.click()}>{row.file ? '원본 다시 선택' : '파일 선택'}</Button>
+  <UppyFileInput ref={fileInput} hidden disabled={disabled} aria-label={`${row.name} 원본 파일 선택`}
+   onFiles={([file]) => { if (file) void queue.select(row.id, file); }} />
+ </>;
  if (material) return <div data-file-id={row.id} data-phase={row.phase}><MaterialFileRow name={row.name} kind={row.kind} size={total} status={labels[row.phase]} statusTone={tones[row.phase]} error={row.error} failed={retry || uncertain}
   actions={!sent && !retry ? [{ label: uncertain ? '취소 다시 시도' : '취소', disabled: disabled || cancelling, onClick: () => { void queue.cancel(row.id); } }] : []}
   primaryAction={<>
    {retry && row.file && <Button variant="secondary" size="small" disabled={disabled} aria-label={`${row.name} 재시도`} onClick={() => queue.retry(row.id)}>재시도</Button>}
-   {source && <><Button variant="secondary" size="small" disabled={disabled} aria-label={`${row.name} 원본 선택`} onClick={() => fileInput.current?.click()}>{row.file ? '원본 다시 선택' : '파일 선택'}</Button><input ref={fileInput} hidden disabled={disabled} type="file" aria-label={`${row.name} 원본 파일 선택`} onChange={event => { const file = event.target.files?.[0]; if (file) void queue.select(row.id, file); event.target.value = ''; }} /></>}
+   {sourcePicker}
   </>}>
   <ProgressBar className="material-file__meter" size="sm" tone={row.phase === 'failed' ? 'danger' : 'info'} value={percent} aria-label={`${row.name} 업로드 진행률`} /><span>{percent}% · {bytes(loaded)} / {total === undefined ? '크기 확인 중' : bytes(total)}</span>
  </MaterialFileRow></div>;
@@ -44,10 +50,7 @@ export function FileUploadRow({ row, queue, disabled = false, material = false }
   <div className="upload-file-row__actions">
    {!sent && !retry && <Button variant="secondary" size="small" disabled={disabled || cancelling} aria-label={`${row.name} ${uncertain ? '취소 다시 시도' : '취소'}`} onClick={() => void queue.cancel(row.id)}>{uncertain ? '취소 다시 시도' : '취소'}</Button>}
    {retry && row.file && <Button variant="secondary" size="small" disabled={disabled} aria-label={`${row.name} 재시도`} onClick={() => queue.retry(row.id)}>재시도</Button>}
-   {(!row.file || row.phase === 'failed') && ['waiting', 'failed', 'cancelled'].includes(row.phase) && <>
-    <Button variant="secondary" size="small" disabled={disabled} aria-label={`${row.name} 원본 선택`} onClick={() => fileInput.current?.click()}>{row.file ? '원본 다시 선택' : '파일 선택'}</Button>
-    <input ref={fileInput} hidden disabled={disabled} type="file" aria-label={`${row.name} 원본 파일 선택`} onChange={event => { const file = event.target.files?.[0]; if (file) void queue.select(row.id, file); event.target.value = ''; }} />
-   </>}
+   {sourcePicker}
   </div>
   {row.error && <p className="upload-file-row__error" role="alert">{row.error}</p>}
  </div>;
