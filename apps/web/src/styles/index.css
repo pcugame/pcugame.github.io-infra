@@ -15,6 +15,7 @@
 @import './features/admin-exhibitions.css';
 @import './features/admin-import.css';
 @import './features/admin-project-editor.css';
+@import './features/build-reviews.css';
 @import './features/project-submission.css';
 @import './features/admin-export.css';
 @import './features/upload.css';

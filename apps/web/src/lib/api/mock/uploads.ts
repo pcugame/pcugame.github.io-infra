@@ -1,6 +1,8 @@
+import { allowMethod, bodyObject, conflict, missing, parseInput } from './common';
 import { awardState } from './awards';
 import { z } from 'zod';
 import {
+  BuildReviewDecisionSchema, BuildReviewSummarySchema, type BuildReview,
   DirectAssetUploadCreateRequestSchema, DirectAssetUploadPartUrlsRequestSchema, DirectAssetUploadCompleteRequestSchema,
   SubmitProjectPayloadBaseSchema,
 } from '@pcu/contracts';
@@ -12,6 +14,7 @@ import { mockFixtureUrl, mockResponsiveImage } from './data';
 export type MockSubmissionRecord = ProjectSubmissionStatusResponse & { actorId: number; createdAt: string; finalizedAt?: string };
 type UploadedPart = { partNumber: number; etag: string; sizeBytes: number; blockDigests: string[] };
 export type MockUploadSession = Omit<DirectAssetUploadStatus, 'parts'> & {
+  buildReview?: BuildReview;
   clientUploadId?: string; createRequestHash?: string; voteId?: string; actorId: number; submissionItemId?: string; completedAt?: string; processingState?: 'PROCESSING' | 'FAILED';
   sourceIdentityBlockDigests: string[]; capabilities: Record<number, { token: string; checksum: string; expiresAt: string }>;
   parts: UploadedPart[]; resultAssetId?: number; previewBlob?: Blob;
@@ -100,6 +103,21 @@ export function advanceUploadJobs(ctx: MockContext): void {
     if (session.state !== 'VERIFYING' || !session.completedAt || ctx.state.controls.worker === 'paused') continue;
     const elapsed = ms(ctx) - Date.parse(session.completedAt);
     if (elapsed < 300) continue;
+    if (ctx.state.controls.reviewBuilds && !session.buildReview && session.owner.type === 'PROJECT'
+      && (session.kind === 'GAME' || session.kind === 'WEBGL')) {
+      session.state = 'AWAITING_REVIEW';
+      session.buildReview = {
+        id: crypto.randomUUID(), sessionId: session.sessionId, generation: session.generation,
+        sourceIdentity: session.sourceIdentity, validatorVersion: 'build-package-v1', kind: session.kind,
+        projectId: session.owner.id, originalName: session.originalName, totalBytes: session.totalBytes,
+        decision: 'PENDING', reason: null, entryPath: null, version: 1, createdAt: ctx.now(), decidedAt: null, decidedBy: null,
+        inspection: { version: 'build-package-v1', outcome: 'REVIEW', engines: [], evidence: ['개발용 검토 예시'],
+          reasons: ['mock-review'], entryCandidates: session.kind === 'WEBGL' ? ['game.html', 'index.html'] : [],
+          entryPath: null, files: [{ path: session.originalName, bytes: session.totalBytes }] },
+      };
+      if (item) item.awaitingReview = true;
+      continue;
+    }
     if (ctx.state.controls.worker === 'fail' || session.processingState === 'FAILED') {
       session.state = 'REJECTED'; session.processingState = 'FAILED';
       if (session.kind === 'VIDEO' && session.owner.type === 'PROJECT') { const project = ctx.state.projects[session.owner.id]; if (project) { const asset = project.assets.find(candidate => candidate.id === session.resultAssetId); if (asset && 'playbackStatus' in asset) { asset.playbackStatus = 'FAILED'; asset.playbackError = 'Mock video processing failed'; } project.videos.forEach(video => { if (video.assetId === session.resultAssetId) { video.playbackStatus = 'FAILED'; video.playbackError = 'Mock video processing failed'; } }); project.video = project.videos[0] ?? null; } }
@@ -134,7 +152,9 @@ function submissionStatus(submission: MockSubmissionRecord): ProjectSubmissionSt
     ...(submission.publicationError ? { publicationError: submission.publicationError } : {}) };
 }
 function sessionStatus(session: MockUploadSession): DirectAssetUploadStatus {
+  const review = session.buildReview;
   return { sessionId: session.sessionId, owner: session.owner, kind: session.kind, state: session.state, generation: session.generation,
+    ...(review ? { review: { id: review.id, decision: review.decision, reason: review.decision === 'REJECTED' ? review.reason : null } } : {}),
     ...(session.owner.type === 'PROJECT' ? { projectId: session.owner.id } : { exhibitionId: session.owner.id }),
     originalName: session.originalName, totalBytes: session.totalBytes, partSizeBytes: session.partSizeBytes, totalParts: session.totalParts,
     expiresAt: session.expiresAt, sourceIdentityAlgorithm: session.sourceIdentityAlgorithm, sourceIdentity: session.sourceIdentity,
@@ -149,8 +169,52 @@ function assertUploading(ctx: MockContext, session: MockUploadSession, generatio
   if (generation !== undefined && generation !== session.generation) fail(409, 'CONFLICT', 'Stale upload generation');
   if (session.state !== 'UPLOADING' || Date.parse(session.expiresAt) <= ms(ctx)) fail(409, 'CONFLICT', `Upload is ${session.state.toLowerCase()}`);
 }
+function cancelSession(ctx: MockContext, session: MockUploadSession) {
+  session.state = 'CANCELLED';
+  if (session.buildReview?.decision === 'PENDING') session.buildReview.decision = 'CANCELLED';
+  const item = boundItem(ctx, session);
+  if (item) { item.state = 'CANCELLED'; delete item.awaitingReview; }
+}
+
+function handleBuildReviews(ctx: MockContext, match: RegExpMatchArray, method: string, options: MockRequestOptions, path: string) {
+  const actor = ctx.requireAdmin();
+  allowMethod(method, match[2] ? 'POST' : 'GET');
+  const all = Object.values(sessions(ctx));
+  if (!match[1]) {
+    const project = new URL(path, 'http://mock.local').searchParams.get('projectId');
+    return all.flatMap(session => {
+      const review = session.buildReview;
+      return session.state === 'AWAITING_REVIEW' && review?.decision === 'PENDING'
+        && (!project || review.projectId === Number(project)) ? [BuildReviewSummarySchema.parse(review)] : [];
+    }).slice(0, 100);
+  }
+  const session = all.find(candidate => candidate.buildReview?.id === match[1]) ?? missing();
+  const review = session.buildReview!;
+  if (!match[2]) return review;
+  const input = parseInput(BuildReviewDecisionSchema, bodyObject(options));
+  if (review.sourceIdentity !== session.sourceIdentity || review.generation !== session.generation) conflict('Review source changed');
+  if (review.decision !== 'PENDING' && review.version === input.version + 1 && review.decision === input.decision
+    && review.reason === input.reason && review.entryPath === (input.entryPath ?? null)) return review;
+  if (review.version !== input.version || session.state !== 'AWAITING_REVIEW') conflict('Review version changed');
+  const approve = input.decision === 'APPROVED';
+  if (approve && session.kind === 'WEBGL') {
+    if (!input.entryPath || !review.inspection.entryCandidates.includes(input.entryPath)) conflict('Select an analyzed web entry');
+  } else if (input.entryPath) conflict('Entry selection is only allowed for web approval');
+  Object.assign(review, { ...input, version: input.version + 1, decidedBy: actor.id, decidedAt: ctx.now() });
+  session.state = approve ? 'VERIFYING' : 'REJECTED';
+  session.completedAt = ctx.now();
+  const item = boundItem(ctx, session);
+  if (item) {
+    delete item.awaitingReview;
+    if (!approve) { item.state = 'FAILED'; item.failureReason = input.reason; }
+  }
+  return review;
+}
+
 export async function handleUploads(ctx: MockContext, pathname: string, method: string, options: MockRequestOptions, originalPath: string): Promise<unknown> {
   advanceUploadJobs(ctx);
+  const reviewRoute = pathname.match(/^\/api\/admin\/build-reviews(?:\/([^/]+)(\/decision)?)?$/);
+  if (reviewRoute) return handleBuildReviews(ctx, reviewRoute, method, options, originalPath);
   let match = pathname.match(/^\/api\/(admin|me)\/projects\/submit$/);
   if (match) {
     const actor = match[1] === 'admin' ? ctx.requireAdmin() : ctx.requireUser(); if (method !== 'POST') return fail(404, 'NOT_FOUND', 'Use POST');
@@ -180,7 +244,7 @@ export async function handleUploads(ctx: MockContext, pathname: string, method: 
     if (!match[3] && method === 'DELETE') {
       if (submission.state === 'PUBLISHED') fail(409, 'CONFLICT', 'Published submission cannot be cancelled');
       submission.state = 'CANCELLED'; submission.publicationState = 'CANCELLED';
-      for (const item of submission.items) { item.state = 'CANCELLED'; const session = item.sessionId && sessions(ctx)[item.sessionId]; if (session) session.state = 'CANCELLED'; }
+      for (const item of submission.items) { item.state = 'CANCELLED'; const session = item.sessionId && sessions(ctx)[item.sessionId]; if (session) cancelSession(ctx, session); }
       return submissionStatus(submission);
     }
     if (match[3] && method === 'POST') {
@@ -260,7 +324,7 @@ export async function handleUploads(ctx: MockContext, pathname: string, method: 
     const bytes = await body.arrayBuffer(); const actualDigest = await digest(bytes); const checksum = btoa(String.fromCharCode(...actualDigest.match(/../g)!.map(value => parseInt(value, 16))));
     if (checksum !== capability.checksum || new Headers(options.headers).get('x-amz-checksum-sha256') !== capability.checksum) fail(400, 'VALIDATION_ERROR', 'Part checksum does not match');
     const blockDigests: string[] = []; for (let offset = 0; offset < bytes.byteLength; offset += 1048576) blockDigests.push(await digest(bytes.slice(offset, offset + 1048576)));
-    if (session.totalBytes <= 1024 * 1024 && ['IMAGE','POSTER','VIDEO','DOCUMENT','ATTACHMENT'].includes(session.kind)) session.previewBlob = body;
+    if (session.totalBytes <= 1024 * 1024 && (['IMAGE','POSTER','VIDEO','DOCUMENT','ATTACHMENT'].includes(session.kind) || ctx.state.controls.reviewBuilds)) session.previewBlob = body;
     const etag = `"mock-${actualDigest.slice(0, 32)}"`; session.parts = session.parts.filter(part => part.partNumber !== number); session.parts.push({ partNumber: number, etag, sizeBytes: body.size, blockDigests }); session.parts.sort((a, b) => a.partNumber - b.partNumber);
     return new Response(null, { status: 200, headers: { ETag: etag } });
   }
@@ -268,7 +332,7 @@ export async function handleUploads(ctx: MockContext, pathname: string, method: 
   if (match) {
     const session = sessions(ctx)[match[1]!] ?? fail(404, 'NOT_FOUND', 'Upload session not found'); authorizeOwner(ctx, session.owner);
     if (!match[2] && method === 'GET') return sessionStatus(session);
-    if (!match[2] && method === 'DELETE') { if (session.state === 'READY') fail(409, 'CONFLICT', 'Ready upload cannot be cancelled'); session.state = 'CANCELLED'; const item = boundItem(ctx, session); if (item) item.state = 'CANCELLED'; return undefined; }
+    if (!match[2] && method === 'DELETE') { if (session.state === 'READY') fail(409, 'CONFLICT', 'Ready upload cannot be cancelled'); cancelSession(ctx, session); return undefined; }
     if (method !== 'POST') fail(404, 'NOT_FOUND', 'Unsupported upload method');
     if (match[2] === 'part-urls') {
       const parsed = DirectAssetUploadPartUrlsRequestSchema.safeParse(json(options.body));
@@ -284,7 +348,7 @@ export async function handleUploads(ctx: MockContext, pathname: string, method: 
       if (!parsed.success) return fail(400, 'VALIDATION_ERROR', 'Invalid completion manifest');
       const { generation, parts } = parsed.data;
       if (generation !== session.generation) fail(409, 'CONFLICT', 'Stale upload generation');
-      if (['VERIFYING', 'READY'].includes(session.state)) return { status: session.state, sessionId: session.sessionId, generation: session.generation, sizeBytes: session.totalBytes };
+      if (['VERIFYING', 'AWAITING_REVIEW', 'READY'].includes(session.state)) return { status: session.state, sessionId: session.sessionId, generation: session.generation, sizeBytes: session.totalBytes };
       assertUploading(ctx, session, generation);
       if (parts.length !== session.totalParts || session.parts.length !== session.totalParts || parts.some((part, index) => part.partNumber !== index + 1 || part.etag.trim() !== session.parts[index]?.etag || part.sizeBytes !== session.parts[index]?.sizeBytes)) fail(409, 'CONFLICT', 'Completion manifest does not match uploaded parts');
       if (JSON.stringify(session.parts.flatMap(part => part.blockDigests)) !== JSON.stringify(session.sourceIdentityBlockDigests)) session.processingState = 'FAILED';

@@ -20,7 +20,7 @@ import type { SubmissionBinding } from '../lib/upload/directUploadTask';
 import { useDirectUploadSession } from '../lib/upload/useDirectUploadSession';
 import type { UploadKind } from '../contracts';
 
-type UploadState = 'idle' | 'uploading' | 'verifying' | 'completed' | 'error';
+type UploadState = 'idle' | 'uploading' | 'verifying' | 'review' | 'completed' | 'error';
 
 interface Props {
 	operationKey?: string;
@@ -98,7 +98,7 @@ function GameUploadSession({
 		recovery: { owner: { type: 'PROJECT', id: projectId }, kind: uploadKind,
 			items: submissionItem ? [submissionItem] : [], files: file ? [file] : [],
 			toSaved: (session) => session },
-		onCancelReady: (candidate, state) => { void waitForSessionReady(candidate, undefined, state === 'READY'); },
+		onCancelReady: (candidate, state) => { void waitForSessionReady(candidate, undefined, state); },
 		onCancelError: (cause, _terminalState, status) => {
 			const candidate = getSaved();
 			if (candidate && status && markTerminalSession(candidate, status)) return;
@@ -124,6 +124,7 @@ function GameUploadSession({
 		sessionId: string;
 		generation: number;
 		state: string;
+		review?: { decision: string; reason: string | null };
 	}) => {
 		if (!isMounted()
 			|| getSaved()?.sessionId !== candidate.sessionId
@@ -133,7 +134,9 @@ function GameUploadSession({
 			|| !['REJECTED', 'EXPIRED'].includes(status.state)) return false;
 		autoStartedRef.current = true;
 		setTerminalSessionConfirmation({ sessionId: candidate.sessionId, generation: candidate.generation });
-		setError('업로드 세션을 다시 이어올릴 수 없습니다. 원본 ZIP 파일을 선택한 뒤 새 업로드 시작을 눌러 다시 올리세요.');
+		setError(status.review?.decision === 'REJECTED' && status.review.reason
+			? '빌드 검토에서 반려되었습니다. ' + status.review.reason
+			: '업로드 세션을 다시 이어올릴 수 없습니다. 원본 ZIP 파일을 선택한 뒤 새 업로드 시작을 눌러 다시 올리세요.');
 		setState('idle');
 		return true;
 	}, [getSaved, isMounted]);
@@ -178,11 +181,16 @@ function GameUploadSession({
 					rememberSession(candidate);
 					return;
 				}
-				if (['COMPLETING', 'VERIFYING'].includes(status.state) && status.generation === candidate.generation) {
+				if (['COMPLETING', 'VERIFYING', 'AWAITING_REVIEW'].includes(status.state) && status.generation === candidate.generation) {
 					keepForBackgroundVerification = true;
 					rememberSession(candidate);
-					setState('verifying');
-					await waitForDirectAssetReady(candidate.sessionId, { signal: polling.signal });
+					setState(status.state === 'AWAITING_REVIEW' ? 'review' : 'verifying');
+					await waitForDirectAssetReady(candidate.sessionId, {
+						signal: polling.signal, generation: candidate.generation,
+						onStatus: next => {
+							if (isCurrentRestoredSession(candidate)) setState(next.state === 'AWAITING_REVIEW' ? 'review' : 'verifying');
+						},
+					});
 					if (isCurrentRestoredSession(candidate)) {
 						if (!await acceptRestoredReady(activeRun, candidate.sessionId, candidate.generation)
 							|| !isCurrentRun(token)) return;
@@ -252,14 +260,19 @@ function GameUploadSession({
 	const waitForSessionReady = useCallback(async (
 		candidate: DirectAssetUploadSession,
 		activeRun = beginRun(),
-		readyAlready = false,
+		initialState: string = 'VERIFYING',
 	) => {
 		if (!activeRun) return;
 		const { token, controller } = activeRun;
-		setState('verifying');
+		setState(initialState === 'AWAITING_REVIEW' ? 'review' : 'verifying');
 		setError(null);
 		try {
-			if (!readyAlready) await waitForDirectAssetReady(candidate.sessionId, { signal: controller.signal });
+			if (initialState !== 'READY') await waitForDirectAssetReady(candidate.sessionId, {
+				signal: controller.signal, generation: candidate.generation,
+				onStatus: next => {
+					if (isCurrentRun(token)) setState(next.state === 'AWAITING_REVIEW' ? 'review' : 'verifying');
+				},
+			});
 			if (!isCurrentRun(token)) return;
 			if (await acceptRestoredReady(activeRun, candidate.sessionId, candidate.generation)
 				&& isCurrentRun(token)) reportCompletion();
@@ -298,14 +311,14 @@ function GameUploadSession({
 				...(submissionItem ? { submissionItem: { id: submissionItem.id, clientToken: submissionItem.clientToken } } : {}),
 			}], (next) => next);
 			if (!isCurrentRun(token)) return;
-			if (completion.status === 'VERIFYING') {
+			if (completion.status !== 'READY') {
 				const verificationSession = getSaved();
 				if (!verificationSession || verificationSession.sessionId !== completion.sessionId) {
 					setError('업로드 세션 정보를 확인할 수 없습니다. 네트워크 연결을 확인한 뒤 다시 시도하세요.');
 					setState('error');
 					return;
 				}
-				await waitForSessionReady(verificationSession, activeRun);
+				await waitForSessionReady(verificationSession, activeRun, completion.status);
 				return;
 			}
 			if (!isCurrentRun(token)) return;
@@ -330,8 +343,8 @@ function GameUploadSession({
 				await runUpload(uploadFile, candidate, activeRun);
 				return;
 			}
-			if ((status.state === 'COMPLETING' || status.state === 'VERIFYING') && status.generation === candidate.generation) {
-				await waitForSessionReady(candidate, activeRun);
+			if (['COMPLETING', 'VERIFYING', 'AWAITING_REVIEW'].includes(status.state) && status.generation === candidate.generation) {
+				await waitForSessionReady(candidate, activeRun, status.state);
 				return;
 			}
 			if (status.state === 'READY' && status.generation === candidate.generation) {
@@ -446,13 +459,14 @@ function GameUploadSession({
 				{(state === 'uploading' || state === 'verifying') && <button className="btn btn--secondary btn--small" type="button" onClick={handlePause}>일시 정지</button>}
 				{state !== 'completed' && (file || session || taskMessage || state === 'verifying') && <button className="btn btn--danger btn--small" type="button" disabled={cancelPending} onClick={() => void handleCancel()}>{linear ? '취소' : '취소 (세션 삭제)'}</button>}
 				{state === 'completed' && <span className="game-upload__complete-text">업로드 완료</span>}
-				{onSkip && state !== 'uploading' && state !== 'verifying' && state !== 'completed' && <button className="btn btn--secondary" type="button" onClick={onSkip}>건너뛰기</button>}
+				{onSkip && state !== 'uploading' && state !== 'verifying' && state !== 'review' && state !== 'completed' && <button className="btn btn--secondary" type="button" onClick={onSkip}>건너뛰기</button>}
 			</div>);
 
 	return (
 		<div className={`game-upload${linear ? ' game-upload--linear' : compact ? ' game-upload--compact' : variant === 'plain' ? ' game-upload--plain' : ''}`} data-phase={state}>
 			{linear && <UploadFileRows actions={uploadActions} names={[file?.name ?? displayNames?.[0] ?? labels.noun]} phase={state === 'idle' && error && file ? 'error' : state} percent={progress?.percent} />}
 			{!linear && !compact && <h3 className="game-upload__title">{labels.title}</h3>}
+			{state === 'review' && <p role="status" className="field-hint">운영자 검토 대기 중입니다. 창을 닫아도 파일은 보관됩니다.</p>}
 			{!linear && session && state === 'idle' && (
 				<div className="game-upload__resume-banner">
 					<p className="game-upload__resume-text">직접 업로드가 중단되었습니다. 동일한 {labels.noun}을 선택해 재개하세요.</p>

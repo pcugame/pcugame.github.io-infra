@@ -109,6 +109,24 @@ describe.each(['GAME', 'WEBGL'] as const)('%s shared session ownership', kind =>
 		expect(api.upload).toHaveBeenCalledTimes(2);
 	});
 
+	it('restores a pending review without a multipart transfer and finishes only after validation', async () => {
+		window.sessionStorage.setItem(storageKey, JSON.stringify({ ...session, ...await createFileSourceIdentity(file) }));
+		const ready = deferred<unknown>();
+		api.status.mockResolvedValue(status('AWAITING_REVIEW'));
+		api.ready.mockReturnValue(ready.promise);
+		const completed = vi.fn();
+		mount(completed);
+		await screen.findByText(/운영자 검토 대기 중/);
+		expect(completed).not.toHaveBeenCalled();
+		expect(window.sessionStorage.getItem(storageKey)).not.toBeNull();
+		act(() => api.ready.mock.calls[0][1].onStatus(status('VERIFYING')));
+		expect(screen.queryByText(/운영자 검토 대기 중/)).toBeNull();
+		await act(async () => { ready.resolve(status('READY')); });
+		await waitFor(() => expect(completed).toHaveBeenCalledOnce());
+		expect(api.upload).not.toHaveBeenCalled();
+		expect(window.sessionStorage.getItem(storageKey)).toBeNull();
+	});
+
 	it('keeps one restored COMPLETING poll across callback changes and reports completion once', async () => {
 		window.sessionStorage.setItem(storageKey, JSON.stringify({ ...session, ...await createFileSourceIdentity(file) }));
 		const ready = deferred<unknown>();

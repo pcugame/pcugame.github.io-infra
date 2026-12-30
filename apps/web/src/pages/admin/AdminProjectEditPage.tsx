@@ -1,3 +1,4 @@
+import { BuildReviewPanel } from '../../features/admin/build-reviews/BuildReviewPanel';
 import { useConfirmation } from '../../components/ui/useConfirmation';
 import { submissionMode } from '../../lib/auth/roles';
 import { StatusBadge } from '../../components/ui';
@@ -157,7 +158,10 @@ function ProjectEditor({ project, isPrivileged, canEditContent }: { project: Adm
 				setBaselineStatus(response.status);
 				qc.setQueryData(queryKeys.adminProject(id), response);
 			}
-   await queue.applyChanges();
+   if (await queue.applyChanges() === 'review') {
+    setNotice('운영자가 빌드를 검토하고 있습니다. 검토와 파일 검증이 끝나면 변경사항을 다시 적용해 주세요.');
+    return;
+   }
    if (wantsPublic) {
     const latest = await adminProjectApi.getDetail(id);
     if (latest.publicationStatus !== 'PUBLIC') {
@@ -246,6 +250,7 @@ function ProjectEditor({ project, isPrivileged, canEditContent }: { project: Adm
 				files={<>
 					<p className="submission-studio__upload-recommendation">공개하려면 포스터·네이티브 게임·동영상이 필요합니다. WebGL·스크린샷·기타 자료는 선택입니다.</p>
 					<AdminProjectAssetManager canEditContent={canEditContent} studio canRetryVideos={isPrivileged} videoRetryDisabled={pending || hasChanges} webglActions={<Button variant="secondary" size="small" aria-label="웹 빌드 설정" aria-haspopup="dialog" disabled={pending} onClick={() => setShowWebglSettings(true)}>설정</Button>} />
+					{isPrivileged && <BuildReviewPanel projectId={id} />}
 				</>}
 				preview={<StudioPreview exhibitionSelected values={{ title: values.title ?? '', summary: values.summary, members: members.members }} poster={selected('POSTER').at(-1) ?? null} savedPoster={savedPoster} assetChecks={[
 					{ label: '네이티브 빌드', ready: selected('GAME').length > 0 || !!savedGame },

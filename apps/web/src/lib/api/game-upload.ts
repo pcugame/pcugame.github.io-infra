@@ -185,7 +185,7 @@ export async function cancelDirectAssetUploadSession(sessionId: string): Promise
 /** Poll JSON control state only; Garage never passes archive bytes through the API. */
 export async function waitForDirectAssetReady(
 	sessionId: string,
-	options: { intervalMs?: number; maxIntervalMs?: number; timeoutMs?: number; signal?: AbortSignal; onStatus?: (status: DirectAssetUploadStatus) => void } = {},
+	options: { generation?: number; intervalMs?: number; maxIntervalMs?: number; timeoutMs?: number; signal?: AbortSignal; onStatus?: (status: DirectAssetUploadStatus) => void } = {},
 ): Promise<DirectAssetUploadStatus> {
 	const intervalMs = options.intervalMs ?? 1_500;
 	const maxIntervalMs = options.maxIntervalMs ?? 15_000;
@@ -203,9 +203,13 @@ export async function waitForDirectAssetReady(
 			await wait(Math.min(maxIntervalMs, intervalMs * (2 ** Math.min(transientFailures, 4))), options.signal);
 			continue;
 		}
+		if (status.sessionId !== sessionId || (options.generation !== undefined && options.generation !== status.generation)) throw new InvalidUploadResponse();
 		options.onStatus?.(status);
 		if (status.state === 'READY') return status;
 		if (['REJECTED', 'CANCELLED', 'EXPIRED'].includes(status.state)) {
+			if (status.state === 'REJECTED' && status.review?.decision === 'REJECTED' && status.review.reason) {
+				throw new Error('빌드 검토에서 반려되었습니다. ' + status.review.reason);
+			}
 			throw new Error(status.state === 'REJECTED'
 				? '파일 검증 또는 처리에 실패했습니다. 원본 파일을 확인한 뒤 다시 시도해 주세요.'
 				: status.state === 'CANCELLED' ? '업로드가 취소되었습니다.' : '업로드 유효 시간이 지났습니다. 파일을 다시 선택해 주세요.');
@@ -213,7 +217,9 @@ export async function waitForDirectAssetReady(
 		if (deadline !== undefined && Date.now() >= deadline) {
 			throw new Error('파일 검증이 지연되고 있습니다. 잠시 후 상태를 다시 확인해 주세요.');
 		}
-		await wait(intervalMs, options.signal);
+		// Human review can take hours. Keep recovery live without polling at worker speed.
+		const delay = status.state === 'AWAITING_REVIEW' ? maxIntervalMs : intervalMs;
+		await wait(deadline === undefined ? delay : Math.min(delay, Math.max(0, deadline - Date.now())), options.signal);
 	}
 }
 
@@ -328,7 +334,7 @@ export async function uploadDirectAssetFile(
 		throwIfAborted(options.signal);
 		if (status.owner.type !== owner.type || status.owner.id !== owner.id || status.kind !== kind || status.generation !== options.resume.generation
 			|| status.totalBytes !== file.size || status.originalName !== file.name
-			|| status.sourceIdentity !== source.sourceIdentity || status.state !== 'UPLOADING') {
+			|| status.sourceIdentity !== source.sourceIdentity) {
 			throw new Error('Selected file does not match an upload session that can be resumed');
 		}
 		session = {
@@ -336,6 +342,11 @@ export async function uploadDirectAssetFile(
 			totalParts: status.totalParts, expiresAt: status.expiresAt,
 			sourceIdentityAlgorithm: status.sourceIdentityAlgorithm, sourceIdentity: status.sourceIdentity, kind, owner: status.owner,
 		};
+		if (status.state === 'AWAITING_REVIEW' || status.state === 'VERIFYING' || status.state === 'READY') {
+			options.onSession?.(session);
+			return { status: status.state, sessionId: session.sessionId, generation: session.generation, sizeBytes: file.size };
+		}
+		if (status.state !== 'UPLOADING') throw new Error('Selected file does not match an upload session that can be resumed');
 		uploaded = new Map(status.parts.map((part) => [part.partNumber, { etag: part.etag, sizeBytes: part.sizeBytes }]));
 	} else {
 		const request: DirectUploadCreateRequest = options.createRequest ?? {
@@ -355,8 +366,8 @@ export async function uploadDirectAssetFile(
 		session = { ...created, kind };
 		options.onSession?.(session);
 		throwIfAborted(options.signal);
-		if (created.state === 'READY' || created.state === 'VERIFYING' || created.state === 'COMPLETING') {
-			return { status: created.state === 'READY' ? 'READY' : 'VERIFYING', sessionId: session.sessionId, generation: session.generation, sizeBytes: file.size };
+		if (created.state === 'READY' || created.state === 'VERIFYING' || created.state === 'COMPLETING' || created.state === 'AWAITING_REVIEW') {
+			return { status: created.state === 'COMPLETING' ? 'VERIFYING' : created.state, sessionId: session.sessionId, generation: session.generation, sizeBytes: file.size };
 		}
 		if (['REJECTED', 'CANCELLED', 'EXPIRED'].includes(created.state)) throw new Error(`업로드가 종료되었습니다 (${created.state}). 새 업로드 시작 전에 상태를 확인해 주세요.`);
 	}

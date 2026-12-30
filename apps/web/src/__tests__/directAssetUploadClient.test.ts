@@ -2,7 +2,7 @@
 
 import { webcrypto } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { uploadDirectAssetFile, createDirectAssetUploadSession, getDirectAssetUploadCreation, isDirectUploadPreCreationRejection } from '../lib/api/game-upload';
+import { waitForDirectAssetReady, uploadDirectAssetFile, createDirectAssetUploadSession, getDirectAssetUploadCreation, isDirectUploadPreCreationRejection } from '../lib/api/game-upload';
 import {
 	createFileSourceIdentity,
 	SOURCE_IDENTITY_BLOCK_SIZE_BYTES,
@@ -287,4 +287,33 @@ describe('direct asset upload browser client', () => {
 		expect(digest).toHaveBeenCalledTimes(1);
 	});
 
+});
+
+describe('reviewed build status', () => {
+	const status = {
+		sessionId: 'build', owner: { type: 'PROJECT', id: 7 }, kind: 'WEBGL', generation: 1,
+		partSizeBytes: 1048576, totalParts: 1, expiresAt: '2026-01-01T00:00:00Z',
+		sourceIdentityAlgorithm: 'SHA256_BLOCK_MANIFEST_V1', sourceIdentity: 'c'.repeat(64),
+		originalName: 'web.zip', totalBytes: 100, parts: [],
+	};
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('waits through review and revalidation, never resolving on approval alone', async () => {
+		const seen: string[] = [];
+		const states = ['AWAITING_REVIEW', 'VERIFYING', 'READY'];
+		vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...status, state: states.shift() })));
+		const result = await waitForDirectAssetReady('build', {
+			generation: 1, intervalMs: 1, maxIntervalMs: 2, onStatus: next => seen.push(next.state),
+		});
+		expect(result.state).toBe('READY');
+		expect(seen).toEqual(['AWAITING_REVIEW', 'VERIFYING', 'READY']);
+	});
+
+	it('displays a rejection and refuses completion from another generation', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...status, state: 'REJECTED',
+			review: { id: crypto.randomUUID(), decision: 'REJECTED', reason: '파일 확인 필요' } })));
+		await expect(waitForDirectAssetReady('build', { generation: 1 })).rejects.toThrow('파일 확인 필요');
+		vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...status, state: 'READY', generation: 2 })));
+		await expect(waitForDirectAssetReady('build', { generation: 1 })).rejects.toThrow();
+	});
 });

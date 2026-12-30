@@ -271,6 +271,33 @@ describe('submission studio', () => {
 		expect(controls.upload).not.toHaveBeenCalled();
 	});
 
+
+	it('lets students return to the editor when only an operator decision remains', async () => {
+		controls.config.mockResolvedValue({ materialMaxCount: 5, materialMaxBytes: 50 * 1024 * 1024, buildPackageReviewEnabled: true });
+		const { container } = mount();
+		await enterMetadata();
+		await goTo(2);
+		expect(await screen.findByText(/실행 HTML과 필요한 파일/)).toBeTruthy();
+		select(container, 'web', [new File(['zip'], 'web.zip', { type: 'application/zip' })]);
+		controls.upload.mockImplementation((_owner, _file, kind, _progress, options) => {
+			const session = {
+				sessionId: 'review-session', owner: { type: 'PROJECT', id: 73 }, kind, generation: 1, partSizeBytes: 16,
+				totalParts: 1, expiresAt: '2030-01-01T00:00:00.000Z', sourceIdentityAlgorithm: 'SHA256_BLOCK_MANIFEST_V1',
+				sourceIdentity: 'a'.repeat(64),
+			};
+			options.onSession(session);
+			return Promise.resolve({ status: 'AWAITING_REVIEW', sessionId: session.sessionId, generation: 1, sizeBytes: 3 });
+		});
+		controls.waitReady.mockImplementation(() => new Promise(() => undefined));
+		fireEvent.click(screen.getByRole('button', { name: '저장' }));
+		const leave = await screen.findByRole('button', { name: '작품 편집으로 돌아가기' });
+		expect(controls.finalize).not.toHaveBeenCalled();
+		expect(controls.cancel).not.toHaveBeenCalled();
+		fireEvent.click(leave);
+		await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/admin/projects/73/edit'));
+		expect(controls.upload).toHaveBeenCalledOnce();
+	});
+
 	it('assigns identical ZIPs by area and retains them across steps without uploading', async () => {
 		const { container } = mount();
 		await enterMetadata();

@@ -82,6 +82,35 @@ describe('persisted project direct upload mock through the actual client', () =>
     await updateMockState(state => { state.exhibitions.find(item => item.id === 1)!.isModificationEnabled = false; });
     await expect(uploadDirectAssetFile(created.id, file(), 'GAME', undefined, binding(created))).rejects.toMatchObject({ status: 403 });
   });
+  it.each(['APPROVED', 'REJECTED'] as const)('keeps build reviews pending until staff decide %s', async decision => {
+    await setMockControls({ reviewBuilds: true });
+    const created = await submit();
+    const { sessionId } = await uploadDirectAssetFile(created.id, file(), 'GAME', undefined, binding(created));
+    await vi.advanceTimersByTimeAsync(1100);
+    await forgetMockCacheForTests();
+    const pending = await getDirectAssetUploadStatus(sessionId);
+    expect(pending).toMatchObject({ state: 'AWAITING_REVIEW', review: { decision: 'PENDING', reason: null } });
+    expect((await status(created.id)).items[0]).toMatchObject({ state: 'VERIFYING', awaitingReview: true });
+    await expect(finalize(created.id)).rejects.toMatchObject({ status: 409 });
+    const list = '/api/admin/build-reviews', path = list + '/' + pending.review!.id;
+    await expect(request(list)).rejects.toMatchObject({ status: 403 });
+    await expect(request('/api/file-access', 'POST', { url: path + '/download' })).rejects.toMatchObject({ status: 403 });
+    await selectMockUser('OPERATOR');
+    const rows = await request<unknown[]>(list + '?projectId=' + created.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).not.toHaveProperty('inspection');
+    expect(await request(path)).toMatchObject({ inspection: { outcome: 'REVIEW' } });
+    const input = { version: 1, reason: '검토 결과', decision };
+    expect(await request(path + '/decision', 'POST', input)).toMatchObject({ version: 2, decision });
+    expect(await request(path + '/decision', 'POST', input)).toMatchObject({ version: 2, decision });
+    expect(await request(list)).toEqual([]);
+    await selectMockUser('owner');
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(await getDirectAssetUploadStatus(sessionId)).toMatchObject({
+      state: decision === 'REJECTED' ? 'REJECTED' : 'READY',
+      review: { decision, reason: decision === 'REJECTED' ? input.reason : null },
+    });
+  });
   it('preserves verification and processing after reload, then publishes canonical metadata', async () => {
     const created = await submit(); const progress: number[] = [];
     const completion = await uploadDirectAssetFile(created.id, file(), 'GAME', event => progress.push(event.percent), binding(created));

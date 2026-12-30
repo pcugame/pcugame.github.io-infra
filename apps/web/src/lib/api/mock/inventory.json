@@ -9,6 +9,42 @@
   "verification": "mockInventory.test.ts checks registration and source coverage; testFiles identify behavioral suites, not proof that every row has an authenticated success test. Query strings are excluded from path patterns.",
   "routes": [
     {
+      "method": "GET",
+      "path": "/api/admin/build-reviews",
+      "priority": "P1",
+      "domain": "uploads.ts",
+      "testFiles": [
+        "mockDirectProjectUpload.test.ts"
+      ],
+      "uiSources": [
+        "features/admin/build-reviews/BuildReviewPanel.tsx"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/build-reviews/:id",
+      "priority": "P1",
+      "domain": "uploads.ts",
+      "testFiles": [
+        "mockDirectProjectUpload.test.ts"
+      ],
+      "uiSources": [
+        "features/admin/build-reviews/BuildReviewPanel.tsx"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/build-reviews/:id/decision",
+      "priority": "P1",
+      "domain": "uploads.ts",
+      "testFiles": [
+        "mockDirectProjectUpload.test.ts"
+      ],
+      "uiSources": [
+        "features/admin/build-reviews/BuildReviewPanel.tsx"
+      ]
+    },
+    {
       "method": "POST",
       "path": "/api/admin/projects/:id/videos/:assetId/retry",
       "priority": "P1",

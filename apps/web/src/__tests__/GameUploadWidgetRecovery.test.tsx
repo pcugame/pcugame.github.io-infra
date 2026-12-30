@@ -56,7 +56,7 @@ describe('GAME/WebGL direct upload reload recovery', () => {
 
 		expect(await screen.findByText('업로드 완료')).toBeTruthy();
 		expect(controls.waitReady).toHaveBeenCalledWith('webgl-long', {
-			signal: expect.any(AbortSignal),
+			generation: 1, onStatus: expect.any(Function), signal: expect.any(AbortSignal),
 		});
 		expect(window.sessionStorage.getItem('pcu.direct-asset-upload:7:WEBGL')).toBeNull();
 		expect(onComplete).toHaveBeenCalledOnce();
@@ -152,7 +152,7 @@ describe('GAME/WebGL direct upload reload recovery', () => {
 		await waitFor(() => expect(controls.getStatus).toHaveBeenCalledTimes(2));
 		expect(controls.upload).not.toHaveBeenCalled();
 		expect(await screen.findByText('업로드 완료')).toBeTruthy();
-		expect(controls.waitReady).toHaveBeenCalledWith('game-verifying', { signal: expect.any(AbortSignal) });
+		expect(controls.waitReady).toHaveBeenCalledWith('game-verifying', { generation: 1, onStatus: expect.any(Function), signal: expect.any(AbortSignal) });
 	});
 
 	it('keeps a restored terminal locator until the user explicitly starts a new upload', async () => {
@@ -343,7 +343,7 @@ describe('GAME/WebGL direct upload reload recovery', () => {
 
 		await screen.findByRole('button', { name: '일시 정지' });
 		fireEvent.click(screen.getByRole('button', { name: '취소 (세션 삭제)' }));
-		await waitFor(() => expect(controls.waitReady).toHaveBeenCalledWith('game-cancel-verifying', { signal: expect.any(AbortSignal) }));
+		await waitFor(() => expect(controls.waitReady).toHaveBeenCalledWith('game-cancel-verifying', { generation: 1, onStatus: expect.any(Function), signal: expect.any(AbortSignal) }));
 		expect(await screen.findByText('업로드 완료')).toBeTruthy();
 	});
 

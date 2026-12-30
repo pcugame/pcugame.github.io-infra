@@ -60,10 +60,11 @@ function HelpScreenshot({ step }: { step: HelpStep }) {
 	);
 }
 
-function SubmissionHelpModal({ title, steps, webglUploadHint, onClose }: {
+function SubmissionHelpModal({ title, steps, multiEngine, webglUploadHint, onClose }: {
 	title: string;
 	steps: HelpStep[];
 	webglUploadHint?: string;
+	multiEngine?: boolean;
 	onClose: () => void;
 }) {
 	const [stepIndex, setStepIndex] = useState(0);
@@ -96,10 +97,12 @@ function SubmissionHelpModal({ title, steps, webglUploadHint, onClose }: {
 						<div className="submission-help-zip">
 							<dl>
 								<div><dt>게임</dt><dd>내려받아 실행할 게임 파일</dd></div>
-								<div><dt>WebGL</dt><dd>브라우저에서 플레이할 Unity WebGL 빌드</dd></div>
+								<div><dt>WebGL</dt><dd>{multiEngine ? '브라우저에서 실행되는 웹 빌드' : '브라우저에서 플레이할 Unity WebGL 빌드'}</dd></div>
 								<div><dt>첨부자료</dt><dd>소스 코드·참고 자료 등</dd></div>
 							</dl>
-							<p>{webglUploadHint} index.html 한 개와 Build 폴더를 포함하고 빌드 폴더 구조를 유지하세요.</p>
+							<p>{multiEngine
+								? 'Unity, Godot 등 웹 빌드의 실행 HTML과 필요한 파일을 폴더 구조 그대로 ZIP에 담으세요. 실행 HTML이 여러 개이거나 빌드 형식을 확인하기 어려우면 운영자가 검토합니다. 검토가 끝난 뒤 제출을 완료해 주세요.'
+								: webglUploadHint}</p>
 						</div>
 					)}
 				</section>
@@ -117,10 +120,11 @@ function SubmissionHelpModal({ title, steps, webglUploadHint, onClose }: {
 	);
 }
 
-function SubmissionHelpButton({ title, steps, webglUploadHint }: {
+function SubmissionHelpButton({ title, steps, multiEngine, webglUploadHint }: {
 	title: string;
 	steps: HelpStep[];
 	webglUploadHint?: string;
+	multiEngine?: boolean;
 }) {
 	const [open, setOpen] = useState(false);
 	return (
@@ -128,7 +132,7 @@ function SubmissionHelpButton({ title, steps, webglUploadHint }: {
 			<button type="button" className="submission-upload-help" aria-label={title} aria-haspopup="dialog" onClick={() => setOpen(true)}>
 				사용 방법
 			</button>
-			{open && <SubmissionHelpModal title={title} steps={steps} webglUploadHint={webglUploadHint} onClose={() => setOpen(false)} />}
+			{open && <SubmissionHelpModal title={title} steps={steps} webglUploadHint={webglUploadHint} multiEngine={multiEngine} onClose={() => setOpen(false)} />}
 		</>
 	);
 }
@@ -137,9 +141,9 @@ export function SubmissionPosterHelp({ studio = false }: { studio?: boolean }) {
 	return <SubmissionHelpButton title="포스터 사용 방법" steps={studio ? [{ title: '포스터 선택', alt: '', description: '포스터 영역의 ‘파일 선택’을 누르거나 파일을 끌어다 놓으세요. JPG·PNG·WebP·PDF 한 개를 선택할 수 있습니다. 선택한 이미지 포스터는 전시 카드와 마지막 미리보기 단계에서 확인할 수 있습니다. PDF 포스터는 업로드 처리 후 첫 페이지가 표시됩니다. 기존 포스터를 삭제해도 ‘삭제 취소’로 되돌릴 수 있으며, 변경사항은 최종 제출·적용 후 반영됩니다.' }] : posterSteps} />;
 }
 
-export function SubmissionFilesHelp({ webglUploadHint }: { webglUploadHint: string }) {
+export function SubmissionFilesHelp({ webglUploadHint, multiEngine }: { webglUploadHint: string; multiEngine?: boolean }) {
 	return <span className="submission-guide-links">
-		<SubmissionHelpButton title="파일 업로드 사용 방법" steps={fileSteps} webglUploadHint={webglUploadHint} />
-		<WebglBuildGuideLink />
+		<SubmissionHelpButton title="파일 업로드 사용 방법" steps={fileSteps} webglUploadHint={webglUploadHint} multiEngine={multiEngine} />
+		<WebglBuildGuideLink multiEngine={multiEngine} />
 	</span>;
 }
