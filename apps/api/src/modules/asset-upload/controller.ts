@@ -4,6 +4,7 @@ import type {
 	DirectAssetUploadPartUrlsRequest,
 	DirectAssetUploadCompleteRequest,
 } from '@pcu/contracts';
+import { publishedUploadRoutes } from '../../shared/published-upload-routes.js';
 import { sendCreated, sendOk } from '../../shared/http.js';
 import { AppError } from '../../shared/errors.js';
 import { requireLogin } from '../../plugins/auth.js';
@@ -17,6 +18,14 @@ type Service = ReturnType<typeof createAssetUploadService>;
  */
 export function createAssetUploadController(deps: { service: Service }): FastifyPluginAsync {
 	return async function assetUploadController(app) {
+		for (const [url, type, kind] of publishedUploadRoutes) {
+			app.post<{ Params: { id: string }; Body: Omit<DirectAssetUploadCreateRequest, 'owner' | 'kind'> }>(
+				url, { preHandler: requireLogin }, async (request, reply) => {
+					const owner = { type, id: Number(request.params.id) };
+					sendCreated(reply, await deps.service.createSession(request.currentUser!, { ...request.body, owner, kind }));
+				},
+			);
+		}
 		app.post<{ Body: DirectAssetUploadCreateRequest }>('/direct-asset-upload-sessions', { preHandler: requireLogin }, async (request, reply) => {
 			sendCreated(reply, await deps.service.createSession(request.currentUser!, request.body));
 		});
@@ -50,6 +59,7 @@ export function createUnavailableAssetUploadController(): FastifyPluginAsync {
 		const unavailable = async () => {
 			throw new AppError(503, 'Canonical direct upload persistence is unavailable', 'INTERNAL_ERROR');
 		};
+		for (const [url] of publishedUploadRoutes) app.post(url, { preHandler: requireLogin }, unavailable);
 		app.post('/direct-asset-upload-sessions', { preHandler: requireLogin }, unavailable);
 		app.post('/direct-asset-upload-sessions/:sessionId/part-urls', { preHandler: requireLogin }, unavailable);
 		app.get('/direct-asset-upload-creations/:clientUploadId', { preHandler: requireLogin }, unavailable);

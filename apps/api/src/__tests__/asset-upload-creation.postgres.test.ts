@@ -150,6 +150,39 @@ describe.runIf(enabled)('durable direct upload creation HTTP contract (real Post
 		expect(await db.assetUploadSession.count({ where: { userId: actorId, clientUploadId: payload.clientUploadId } })).toBe(1);
 	});
 
+	it.each(['game', 'webgl', 'video', 'image', 'poster', 'document', 'attachment'])(
+		'reuses a %s upload reservation when the page updates during the release', async kind => {
+			const p = await project();
+			const payload = body();
+			const url = `/api/admin/projects/${p.id}/direct-${kind}-upload-sessions`;
+			const previous = await app.inject({ method: 'POST', url, headers, payload });
+			expect(previous.statusCode, previous.body).toBe(201);
+			const current = await post(p.id, payload, app, kind);
+			expect(current.statusCode, current.body).toBe(201);
+			expect(current.json().data).toEqual(previous.json().data);
+			expect(storage.createMultipart).toHaveBeenCalledOnce();
+		},
+	);
+
+	it.each(['image', 'poster'])('binds the previous exhibition %s URL to its owner and type', async kind => {
+		const payload = { ...body(), declaredMimeType: 'image/png', originalName: 'award.png' };
+		const url = `/api/admin/exhibitions/${exhibitionId}/direct-${kind}-upload-sessions`;
+		const owner = { type: 'EXHIBITION', id: exhibitionId };
+		for (const extra of [{ owner }, { kind: 'GAME' }, { clientUploadId: undefined }]) {
+			const invalid = await app.inject({ method: 'POST', url, headers, payload: { ...payload, ...extra } });
+			expect(invalid.statusCode).toBe(400);
+		}
+		expect(storage.createMultipart).not.toHaveBeenCalled();
+		const current = await app.inject({ method: 'POST', url: '/api/admin/direct-asset-upload-sessions',
+			headers, payload: { ...payload, owner, kind: kind.toUpperCase() } });
+		expect(current.statusCode, current.body).toBe(201);
+		const previous = await app.inject({ method: 'POST', url, headers, payload });
+		expect(previous.statusCode, previous.body).toBe(201);
+		expect(previous.json().data).toEqual(current.json().data);
+		expect(storage.createMultipart).toHaveBeenCalledOnce();
+		await db.assetUploadSession.update({ where: { id: current.json().data.sessionId }, data: { state: 'CANCELLED' } });
+	});
+
 	it('validates the shared creation and signing bodies before reserving storage', async () => {
 		const p = await project();
 		const payload = { ...body(), owner: { type: 'PROJECT', id: p.id }, kind: 'GAME' };

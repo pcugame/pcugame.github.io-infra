@@ -7,6 +7,7 @@ import { ExternalLinkSchema, ExternalLinkServiceSchema } from '@pcu/contracts';
 import { WebglPlayCreateBodySchema, WebglPlayRenewBodySchema, WebglPlaySessionParamsSchema, WebglPlayCreateDataSchema, WebglPlayRenewDataSchema, WebglPlayCloseDataSchema } from '@pcu/contracts';
 import { CreateWebglNetworkRequestSchema, ReviewWebglNetworkRequestSchema, WebglNetworkRequestSchema, WebglNetworkRequestListSchema } from '@pcu/contracts';
 import type { FastifyInstance, FastifySchema } from 'fastify';
+import { publishedUploadRoutes } from './published-upload-routes.js';
 import { z } from 'zod';
 import {
 	BuildReviewSchema,
@@ -255,6 +256,8 @@ changeRouteContracts.push(
 	contract({ method: 'PATCH', url: '/api/me/change-requests/:id', family: 'project-change', bodyBoundary: 'json', responseBoundary: 'json', params: ChangeIdParamsSchema, querystring: EmptyObjectSchema, body: UpdateProjectChangeSchema, response: jsonResponse(ProjectChangeDetailSchema) }),
 	contract({ method: 'POST', url: '/api/admin/change-requests/:id/reject', family: 'project-change', bodyBoundary: 'json', responseBoundary: 'json', params: ChangeIdParamsSchema, querystring: EmptyObjectSchema, body: RejectProjectChangeSchema, response: jsonResponse(ProjectChangeDetailSchema) }),
 );
+
+const PublishedUploadBody = DirectAssetUploadCreateRequestSchema.omit({ owner: true, kind: true });
 
 export const ROUTE_RUNTIME_CONTRACTS: readonly RouteRuntimeContract[] = [
 	contract({ method: 'POST', url: '/api/admin/projects/:id/videos/:assetId/retry', family: 'admin-projects',
@@ -698,6 +701,11 @@ export const ROUTE_RUNTIME_CONTRACTS: readonly RouteRuntimeContract[] = [
 		params: z.object({ id: z.string().uuid() }), querystring: EmptyObjectSchema, body: NoBodySchema, response: jsonResponse(BuildReviewSchema) }),
 	contract({ method: 'POST', url: '/api/admin/build-reviews/:id/decision', family: 'build-review', bodyBoundary: 'json', responseBoundary: 'json',
 		params: z.object({ id: z.string().uuid() }), querystring: EmptyObjectSchema, body: BuildReviewDecisionSchema, response: jsonResponse(BuildReviewSchema) }),
+	...publishedUploadRoutes.map(([path]) => contract({
+		method: 'POST', url: '/api/admin' + path, family: 'direct-asset-upload',
+		bodyBoundary: 'json', responseBoundary: 'json', params: IdParamsSchema, querystring: EmptyObjectSchema,
+		body: PublishedUploadBody, response: jsonResponse(DirectAssetUploadCreationSchema, 201),
+	})),
 	contract({
 		method: 'POST', url: '/api/admin/direct-asset-upload-sessions', family: 'direct-asset-upload',
 		bodyBoundary: 'json', responseBoundary: 'json', params: EmptyObjectSchema, querystring: EmptyObjectSchema,

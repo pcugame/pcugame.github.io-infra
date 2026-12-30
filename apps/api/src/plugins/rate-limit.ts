@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import fastifyRateLimit from '@fastify/rate-limit';
+import { publishedUploadRoutes } from '../shared/published-upload-routes.js';
 import type { Env } from '../config/env.js';
 import type { ApiError } from '../shared/http.js';
 
@@ -63,8 +64,11 @@ export function directUploadSessionId(url: string): string | undefined {
 	return match?.[1];
 }
 
+const publishedUploadPaths = new Set<string>(publishedUploadRoutes.map(([path]) => '/api/admin' + path));
+
 export function isDirectUploadControl(url: string): boolean {
 	const path = url.split('?', 1)[0] ?? url;
+	if (publishedUploadPaths.has(path.replace(/^(\/api\/admin\/(?:projects|exhibitions)\/)\d+\//, '$1:id/'))) return true;
 	return /^\/api\/(?:admin\/)?direct-asset-upload-sessions(?:\/[^/]+(?:\/(?:part-urls|complete))?)?$/.test(path)
 		|| /^\/api\/(?:admin\/)?direct-asset-upload-creations\/[^/]+$/.test(path);
 }

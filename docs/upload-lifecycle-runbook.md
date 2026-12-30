@@ -311,6 +311,16 @@ in Prisma `DateTime` columns comparable to `clock_timestamp()` even when the
 server defaults to local time. Check the effective session time zone if
 allocations expire immediately or workers unexpectedly lose a validation lease.
 
+### Upload compatibility during release
+
+The API starts before the new Pages build is published. The nine project and
+exhibition creation URLs used by the `ccd8f4ba` web client remain available.
+The server derives owner and kind from each URL, requires the existing
+`clientUploadId` and validates the same source identity as the unified create
+route. Retrying either way returns the same durable session. Signing, completion,
+status and cancellation continue to use the shared session URLs. Keep these
+routes through the transition for users with an open tab or a pending retry.
+
 ## Recovering a lost direct-upload creation response
 
 Send JSON to `POST /api/admin/direct-asset-upload-sessions` for every asset.
