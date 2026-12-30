@@ -7,7 +7,7 @@ const steps = workflow.split(/^      - /m).slice(1);
 
 test('every release SSH/SCP action allows bounded connection establishment, including recovery', () => {
   const remote = steps.filter(step => /uses: appleboy\/(?:ssh|scp)-action@/.test(step));
-  assert.equal(remote.length, 12);
+  assert.equal(remote.length, 13);
   for (const step of remote) {
     assert.match(step, /^          timeout: 120s$/m, step.split('\n')[0]);
     assert.doesNotMatch(step, /retry|continue-on-error:/i);
@@ -25,6 +25,7 @@ test('connection timeout does not replace release command limits or retry statef
     'Run forward fix']) {
     assert.match(find(name), /^          command_timeout: 60m$/m);
   }
+  assert.match(find('Enable build review on the verified running release'), /^          command_timeout: 30m$/m);
   assert.match(find('Snapshot DB and verify isolated restore'), /^          command_timeout: 20m$/m);
   for (const name of ['Check persisted pre-migration recovery boundary', 'Recover original runtime only before migration attempt']) {
     assert.match(find(name), /^          command_timeout: 10m$/m);

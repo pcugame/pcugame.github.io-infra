@@ -8,7 +8,7 @@ on:
         required: true
         type: choice
         default: release
-        options: [release, snapshot, forward-fix]
+        options: [release, snapshot, forward-fix, enable-build-review]
       final_api_image:
         description: 'Immutable @sha256 API/worker image (required for forward fix)'
         required: false
@@ -119,7 +119,7 @@ jobs:
     secrets: inherit
 
   cutover:
-    if: ${{ always() && needs.authorize.result == 'success' && inputs.operation != 'snapshot' && (inputs.operation != 'release' || (needs.resolve_image.result == 'success' && (needs.resolve_image.outputs.image != '' || needs.build_image.result == 'success'))) }}
+    if: ${{ always() && needs.authorize.result == 'success' && inputs.operation != 'snapshot' && inputs.operation != 'enable-build-review' && (inputs.operation != 'release' || (needs.resolve_image.result == 'success' && (needs.resolve_image.outputs.image != '' || needs.build_image.result == 'success'))) }}
     needs: [authorize, resolve_image, build_image]
     runs-on: ubuntu-latest
     environment: production
@@ -429,3 +429,32 @@ jobs:
           script_stop: true
           command_timeout: 10m
           script: bash "${DEPLOY_DIR}/release-orchestrate.sh" recover
+
+  enable_review:
+    if: ${{ inputs.operation == 'enable-build-review' }}
+    needs: authorize
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify source for the separate review activation
+        env:
+          GITHUB_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: node server/verify-release-source.mjs
+      - name: Enable build review on the verified running release
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          DEPLOY_DIR: ${{ secrets.DEPLOY_COMPOSE_PATH || '/srv/graduationproject_v2' }}
+          RELEASE_SOURCE_SHA: ${{ github.sha }}
+        with:
+          timeout: 120s
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT }}
+          script_stop: true
+          command_timeout: 30m
+          envs: DEPLOY_DIR,RELEASE_SOURCE_SHA
+          script: bash "${DEPLOY_DIR}/release-orchestrate.sh" enable-build-review

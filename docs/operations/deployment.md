@@ -104,6 +104,10 @@ Pages 대상과 쓰기 권한을 다시 검사하고, 준비한 `apps/web/dist`�
 
 검증을 완료하면 source SHA와 image digest를 실행 로그 및 `${DEPLOY_DIR}/cutover-state/deployed-<SHA>.txt`에 기록한다. Release 완료 기록에는 workflow 실행 링크와 변경 기능 검증 결과도 남긴다.
 
+## 다중 엔진 검토 활성화
+
+첫 배포는 `BUILD_PACKAGE_REVIEW_ENABLED`를 생략하거나 `false`로 유지한다. 일반 배포 성공 후 공개 웹 SHA와 API 상태를 확인하고 같은 `master`에서 `Deploy Release`의 `operation=enable-build-review`를 별도 실행한다. 배포 성공 기록과 현재 이미지가 일치할 때만 `common.env`의 해당 키를 변경하고 워커와 API를 순서대로 재시작한다. 실패 시 같은 이미지에서 원래 설정으로 복구를 시도한다. PostgreSQL과 파일 저장소는 변경하지 않는다.
+
 ## Quadlet 전환 전 host 검증
 
 [Quadlet 정의와 runtime env 규약](../../server/quadlet/README.md)을 기준으로 다음 항목을 별도 검증한다. 이번 저장소 정리에서는 production의 `systemctl`·`podman` 상태를 변경하지 않는다.

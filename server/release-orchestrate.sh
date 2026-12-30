@@ -9,6 +9,14 @@ if [[ "$command" == recover || "$command" == assert-pre-migration ]]; then
   exec node "${DEPLOY_DIR}/release-recovery.mjs" "$command" "${RELEASE_RUN_KEY:?}"
 fi
 [[ "${RELEASE_SOURCE_SHA:-}" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid release source SHA' >&2; exit 1; }
+if [[ "$command" == enable-build-review ]]; then
+  # Only final_smoke creates this receipt. Never select an image from user input.
+  receipt="${CUTOVER_STATE_DIR}/deployed-${RELEASE_SOURCE_SHA}.txt"
+  [[ -f "$receipt" && ! -L "$receipt" && ! -e "${CUTOVER_STATE_DIR}/mutation-drained" ]] || exit 1
+  mapfile -t deployed < "$receipt"
+  [[ "${#deployed[@]}" == 2 && "${deployed[0]}" == "source_sha=$RELEASE_SOURCE_SHA" && "${deployed[1]}" == image=* ]] || exit 1
+  FINAL_IMAGE="${deployed[1]#image=}"
+fi
 [[ "${FINAL_IMAGE:-}" =~ ^ghcr\.io/pcugame/pcu-graduationproject-v2-api@sha256:[0-9a-f]{64}$ ]] || { echo 'Invalid immutable release image' >&2; exit 1; }
 export API_IMAGE="$FINAL_IMAGE" MIGRATION_IMAGE="$FINAL_IMAGE"
 export RELEASE_SCHEMA_PHASE=phase2
@@ -72,6 +80,12 @@ case "$command" in
     [[ "$web_verified" == true ]] || { echo 'Published web did not expose the exact release SHA' >&2; exit 1; }
     final_smoke
     ;;
+  enable-build-review)
+    health
+    deploy verify-final-web "$RELEASE_SOURCE_SHA"
+    deploy enable-build-review
+    health
+    ;;
   forward-fix)
     login
     deploy release-artifact-preflight phase2
@@ -82,5 +96,5 @@ case "$command" in
     deploy up
     final_smoke
     ;;
-  *) echo 'Expected preflight, backup, migrate, activate, health, smoke, forward-fix, assert-pre-migration or recover' >&2; exit 1 ;;
+  *) echo 'Expected preflight, backup, migrate, activate, health, smoke, enable-build-review, forward-fix, assert-pre-migration or recover' >&2; exit 1 ;;
 esac

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 case "${RELEASE_OPERATION:-}" in
-  release|snapshot)
+  release|snapshot|enable-build-review)
     [ -z "${FINAL_IMAGE:-}${FORWARD_FIX_ACKNOWLEDGEMENT:-}" ] || {
-      echo 'release and snapshot reject manual image and forward-fix inputs' >&2; exit 1;
+      echo 'Only a forward fix accepts manual image and acknowledgement inputs' >&2; exit 1;
     } ;;
   forward-fix)
     [[ "${FINAL_IMAGE:-}" =~ ^ghcr\.io/pcugame/pcu-graduationproject-v2-api@sha256:[0-9a-f]{64}$ ]] || {
