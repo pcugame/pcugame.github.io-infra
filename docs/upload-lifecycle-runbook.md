@@ -282,15 +282,54 @@ already committed the exact durable abort task. Verify the task remains queued a
 the worker is progressing; those failures do not by themselves invalidate the
 already committed business response.
 
+## Browser uploads and storage checks
+
+The web client uses the [Uppy React hooks](https://uppy.io/docs/react/) for
+file selection and [XHR Upload](https://uppy.io/docs/xhr-upload/) for signed
+PUT requests. Uppy runs in the browser. It needs no Companion service or
+vendor account. The application owns the durable session, checksums and
+receipt manifest. New project submissions stage selected files locally
+until the user starts the upload.
+
+On resume, list the stored parts through the session status endpoint. The
+browser requests signatures for up to eight missing parts at a time and runs
+up to two PUTs concurrently per file. Preserve the signed headers exactly.
+Reapply the protected bucket CORS policy with the Garage init job after
+upgrading. Check the PUT preflight and exposed `ETag` and `Retry-After` headers
+from the web origin. A successful PUT without an accessible ETag cannot
+complete the session. The browser honors an exposed retry delay on a storage
+429. If the proxy rejects a request before Garage can send CORS headers, the
+browser reports a network failure and the client uses bounded backoff.
+A storage 401 or 403 refreshes
+the affected signatures within the session's refresh budget. Confirmed
+parts are reused and completion sends receipts in part-number order.
+Wait for `READY` before treating an upload as usable.
+
+Application PostgreSQL connections set `timezone=UTC` at startup and preserve
+existing connection options such as `search_path`. This keeps UTC timestamps
+in Prisma `DateTime` columns comparable to `clock_timestamp()` even when the
+server defaults to local time. Check the effective session time zone if
+allocations expire immediately or workers unexpectedly lose a validation lease.
+
 ## Recovering a lost direct-upload creation response
 
-Canonical direct-upload POST requests accept an optional `clientUploadId` UUID.
-A client adopting recovery must generate and persist this ID with the complete
-request **before** sending it. Retries of the same logical upload reuse the ID
-and request; an intentional new upload uses a new ID, even for identical bytes.
-Neither a screen registry `operationKey` nor the source identity/file hash is
-this ID. Requests without it retain their previous behavior during rollout and
-cannot recover an unknown session ID.
+Send JSON to `POST /api/admin/direct-asset-upload-sessions` for every asset.
+Include `owner` (a `type` of `PROJECT` or `EXHIBITION` and a positive `id`),
+`kind`, a `clientUploadId` UUID and the file metadata and source proof defined
+by `DirectAssetUploadCreateRequestSchema`. Only `IMAGE` and `POSTER` support
+exhibition ownership. `voteId` belongs to an exhibition poster and a
+`submissionItem` belongs to a project.
+
+Deploy the API and web client together. The previous per-kind create URLs
+are retired. Refresh tabs running the previous client before starting a new
+upload. Status, recovery lookup, part signing, completion and cancellation
+retain their URLs and existing session IDs. The stored recovery record keeps
+the owner and kind next to the request so a reload can reconstruct the new body.
+
+Persist the ID and request **before** sending it. Reuse both when retrying
+the same logical operation. Start an intentional new upload with a new ID,
+even for identical bytes. Keep this ID separate from the screen's operation
+key and from the source identity.
 
 The durable identity is `(authenticated user, clientUploadId)` across all direct
 upload kinds and owners, including exhibition/voting posters and submissions.
