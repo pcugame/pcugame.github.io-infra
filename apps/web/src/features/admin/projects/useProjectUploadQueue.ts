@@ -1,3 +1,4 @@
+import { submissionMode } from '../../../lib/auth/roles';
 import { FileUploadQueue } from '../../../lib/upload/fileUploadQueue';
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -75,8 +76,8 @@ export function useProjectUploadQueue(
 	const webglIdentity = project.webglDeployment?.id ?? project.webglUrl ?? null;
 	const refreshNeeded = useRef(false);
 
-	const submissionApi = getProjectSubmitApi(user?.role === 'USER' ? 'user' : 'admin');
-	const uploads = useMemo(() => new FileUploadQueue(String(user?.id ?? 'current-user'), user?.role === 'USER' ? 'user' : 'admin', String(projectId)), [projectId, user?.id, user?.role]);
+	const submissionApi = getProjectSubmitApi(submissionMode(user?.role));
+	const uploads = useMemo(() => new FileUploadQueue(String(user?.id ?? 'current-user'), submissionMode(user?.role), String(projectId)), [projectId, user?.id, user?.role]);
 	useEffect(() => uploads.attach(), [uploads]);
 	useEffect(() => {
 		uploads.onChange = row => {
@@ -112,7 +113,7 @@ export function useProjectUploadQueue(
 		? 'ZIP 파일의 용도를 선택해 주세요.'
 		: issues.values().next().value ?? null;
 	const add = (files: File[], zone: UploadZone, kinds?: ProjectUploadKind[]): string | null => {
-		if (!enabled || locked || applying.current || files.length === 0) return null;
+		if (!enabled || locked || applying.current || active || files.length === 0) return null;
 		if (zone === 'poster') {
 			if (files.length !== 1 || classifyProjectFile(files[0]!, zone) !== 'POSTER') {
 				setPosterError('포스터는 JPG·PNG·WebP·PDF 파일 한 개만 선택해 주세요.');
@@ -217,7 +218,7 @@ export function useProjectUploadQueue(
 		queueId,
 		entries,
 		project,
-		locked: locked || isApplying,
+		locked: locked || isApplying || !!active,
 		setLocked,
 		isApplying,
 		hasChanges: entries.some(entry => entry.status !== 'done' && entry.status !== 'removed') || removals.length > 0 || removeWebgl || refreshNeeded.current || refreshError,
@@ -231,11 +232,11 @@ export function useProjectUploadQueue(
 		storedAssets: project.assets.filter((asset) => !deleted.current.has(asset.id)),
 		hasWebgl: webglIdentity !== null && webglIdentity !== webglDeleted.current,
 		toggleRemoval: (id: number) => {
-			if (!enabled || locked || applying.current) return;
+			if (!enabled || locked || applying.current || active) return;
 			setRemovals((ids) => ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id]);
 		},
 		toggleWebglRemoval: () => {
-			if (enabled && !locked && !applying.current) setRemoveWebgl((value) => !value);
+			if (enabled && !locked && !applying.current && !active) setRemoveWebgl((value) => !value);
 		},
 		active,
 		issues,

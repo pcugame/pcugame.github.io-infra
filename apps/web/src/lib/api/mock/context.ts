@@ -66,7 +66,7 @@ export function createMockContext(state: MockState): MockContext {
   };
 }
 function initialUser(): MockUserSelection {
-  try { const role = localStorage.getItem('mock-role'); return role === 'USER' ? 'owner' : role === 'OPERATOR' ? 'OPERATOR' : 'ADMIN'; } catch { return 'ADMIN'; }
+  try { const role = localStorage.getItem('mock-role'); return role === 'USER' || role === 'BETA_TESTER' ? 'owner' : role === 'OPERATOR' ? 'OPERATOR' : 'ADMIN'; } catch { return 'ADMIN'; }
 }
 export function createMockState(): MockState {
   const now = new Date().toISOString();

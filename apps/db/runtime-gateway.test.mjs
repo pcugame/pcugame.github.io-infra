@@ -88,7 +88,7 @@ try {
  config += '}';
  writeFileSync(join(work, 'nginx.conf'), config);
  docker('run', '-d', '--name', name, '-p', '127.0.0.1::8080', '-p', '127.0.0.1::8081',
-  '-v', `${work}:/fixture:ro`, '-v', `${work}/nginx.conf:/etc/nginx/nginx.conf:ro`, 'nginx:1.27-alpine');
+  '-v', `${work}:/fixture:ro`, '-v', `${work}/nginx.conf:/etc/nginx/nginx.conf:ro`, 'nginx:1.30.7-alpine@sha256:bef154735288bc38d99fac41ae63730684bcc661503673a04a0f9bc526ba8598');
  const validation = spawnSync('docker', ['exec', name, 'nginx', '-t'], { encoding: 'utf8' });
  if (validation.status !== 0) {
   const logs = spawnSync('docker', ['logs', name], { encoding: 'utf8' });
