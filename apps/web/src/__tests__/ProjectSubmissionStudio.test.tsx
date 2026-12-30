@@ -10,7 +10,7 @@ import { StrictMode } from 'react';
 import { ProjectPreviewPanel } from '../components/project/ProjectPreviewModal';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DirectGameUploadCompletionResponse, ProjectSubmissionItemStatus, ProjectSubmissionManifestItem } from '../contracts';
+import type { DirectAssetUploadCompletionResponse, ProjectSubmissionItemStatus, ProjectSubmissionManifestItem } from '../contracts';
 import { ProjectSubmissionStudio } from '../features/project-submission/studio/ProjectSubmissionStudio';
 
 const controls = vi.hoisted(() => ({
@@ -339,8 +339,8 @@ describe('submission studio', () => {
 		const first = new File(['first'], 'first.png', { type: 'image/png' });
 		const second = new File(['second'], 'second.png', { type: 'image/png' });
 		const poster = new File(['poster'], 'poster.png', { type: 'image/png' });
-		let finishPoster!: (value: DirectGameUploadCompletionResponse) => void;
-		controls.upload.mockImplementation((_owner, file: File, kind, _progress, options): Promise<DirectGameUploadCompletionResponse> => {
+		let finishPoster!: (value: DirectAssetUploadCompletionResponse) => void;
+		controls.upload.mockImplementation((_owner, file: File, kind, _progress, options): Promise<DirectAssetUploadCompletionResponse> => {
 			const session = {
 				sessionId: file.name,
 				owner: { type: 'PROJECT', id: 73 },

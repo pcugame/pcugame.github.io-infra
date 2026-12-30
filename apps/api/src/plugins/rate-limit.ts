@@ -65,8 +65,8 @@ export function directUploadSessionId(url: string): string | undefined {
 
 export function isDirectUploadControl(url: string): boolean {
 	const path = url.split('?', 1)[0] ?? url;
-	return /^\/api\/(?:admin\/)?(?:projects|exhibitions)\/[^/]+\/direct-(game|webgl|video|image|poster)-upload-sessions$/.test(path)
-		|| /^\/api\/(?:admin\/)?direct-asset-upload-sessions\/[^/]+(?:\/(?:part-urls|complete))?$/.test(path);
+	return /^\/api\/(?:admin\/)?direct-asset-upload-sessions(?:\/[^/]+(?:\/(?:part-urls|complete))?)?$/.test(path)
+		|| /^\/api\/(?:admin\/)?direct-asset-upload-creations\/[^/]+$/.test(path);
 }
 
 /** Canonical asset capability route; excludes the removed storage-key bridge. */

@@ -1,12 +1,9 @@
-import type { AssetUploadKind, AssetUploadSessionState } from '../../generated/prisma/client.js';
+import type { DirectAssetUploadKind, DirectAssetUploadOwner } from '@pcu/contracts';
+import type { AssetUploadSessionState } from '../../generated/prisma/client.js';
 import type { Readable } from 'node:stream';
 
-export type DirectAssetUploadKind = Extract<AssetUploadKind, 'GAME' | 'WEBGL' | 'VIDEO' | 'IMAGE' | 'POSTER' | 'DOCUMENT' | 'ATTACHMENT'>;
+export type { DirectAssetUploadKind, DirectAssetUploadOwner };
 export type DirectAssetUploadState = AssetUploadSessionState;
-
-export type DirectAssetUploadOwner =
-	| { type: 'PROJECT'; id: number }
-	| { type: 'EXHIBITION'; id: number };
 
 export interface AssetUploadSessionRecord {
 	clientUploadId?: string | null;

@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DirectGameUploadCompletionResponse, ProjectSubmissionItemStatus, ProjectSubmissionManifestItem } from '../contracts';
+import type { DirectAssetUploadCompletionResponse, ProjectSubmissionItemStatus, ProjectSubmissionManifestItem } from '../contracts';
 import type { DirectAssetUploadSession } from '../lib/api/game-upload';
 import { ProjectSubmissionForm } from '../features/project-submission/ProjectSubmissionForm';
 
@@ -284,8 +284,8 @@ describe('submission selection and recovery', () => {
 		const first = new File(['first'], 'first.png', { type: 'image/png' });
 		const second = new File(['second'], 'second.png', { type: 'image/png' });
 		const poster = new File(['poster'], 'poster.png', { type: 'image/png' });
-		let finishPoster!: (value: DirectGameUploadCompletionResponse) => void;
-		controls.upload.mockImplementation((_owner, file: File, kind, _progress, options): Promise<DirectGameUploadCompletionResponse> => {
+		let finishPoster!: (value: DirectAssetUploadCompletionResponse) => void;
+		controls.upload.mockImplementation((_owner, file: File, kind, _progress, options): Promise<DirectAssetUploadCompletionResponse> => {
 			const session: DirectAssetUploadSession = {
 				sessionId: file.name,
 				owner: { type: 'PROJECT', id: 73 },

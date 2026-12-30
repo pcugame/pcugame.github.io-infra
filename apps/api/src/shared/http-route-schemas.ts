@@ -1,6 +1,5 @@
 import { AwardStateSchema, AwardEditSchema, AwardOrderSchema, AwardRecipientsSchema, AwardVersionSchema } from '@pcu/contracts';
 import { VideoRetryResponseSchema } from '@pcu/contracts';
-import { DirectAssetUploadCreationSchema, DirectAssetUploadCreationLookupSchema } from '@pcu/contracts';
 import { AllowWebglNetworkBatchSchema, CreateWebglNetworkBatchSchema, WebglNetworkBatchResponseSchema } from '@pcu/contracts';
 import { WebglDiagnosticDataSchema } from '@pcu/contracts';
 import * as Voting from '@pcu/contracts';
@@ -9,7 +8,16 @@ import { WebglPlayCreateBodySchema, WebglPlayRenewBodySchema, WebglPlaySessionPa
 import { CreateWebglNetworkRequestSchema, ReviewWebglNetworkRequestSchema, WebglNetworkRequestSchema, WebglNetworkRequestListSchema } from '@pcu/contracts';
 import type { FastifyInstance, FastifySchema } from 'fastify';
 import { z } from 'zod';
-import { DIRECT_UPLOAD_PART_CAPABILITY_BATCH_MAX } from '@pcu/contracts';
+import {
+	DirectAssetUploadCreationSchema,
+	DirectAssetUploadCreationLookupSchema,
+	DirectAssetUploadCompletionResponseSchema,
+	DirectAssetUploadPartUrlsResponseSchema,
+	DirectAssetUploadStatusSchema,
+	DirectAssetUploadCreateRequestSchema,
+	DirectAssetUploadPartUrlsRequestSchema,
+	DirectAssetUploadCompleteRequestSchema,
+} from '@pcu/contracts';
 import {
 	WebglDisplaySettingsSchema,
 	WebglDisplaySettingsResponseSchema,
@@ -133,29 +141,6 @@ const PublicProjectQuerySchema = z.object({
 const IdempotencyHeadersSchema = z.object({
 	'idempotency-key': z.string().min(1).max(200),
 }).passthrough();
-const DirectSourceIdentityBody = z.object({
-	clientUploadId: z.string().uuid().optional(),
- voteId: z.string().uuid().optional(),
-	originalName: z.string().min(1).max(255), totalBytes: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-	sourceIdentityAlgorithm: z.literal('SHA256_BLOCK_MANIFEST_V1'), sourceIdentity: z.string().regex(/^[a-f0-9]{64}$/),
-	sourceIdentityBlockSizeBytes: z.literal(1_048_576), sourceIdentityBlockDigests: z.array(z.string().regex(/^[a-f0-9]{64}$/)),
-	declaredMimeType: z.string().max(255).optional(),
-	submissionItem: z.object({
-		id: z.string().uuid(),
-		clientToken: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/),
-	}).strict().optional(),
-}).strict();
-const DirectPartUrlsBody = z.object({ generation: z.number().int().positive(), parts: z.array(z.object({ partNumber: z.number().int().positive(), checksumSha256: z.string().regex(/^[A-Za-z0-9+/]{43}=$/) }).strict()).min(1).max(DIRECT_UPLOAD_PART_CAPABILITY_BATCH_MAX) }).strict();
-const DirectCompleteBody = z.object({ generation: z.number().int().positive(), parts: z.array(z.object({ partNumber: z.number().int().positive(), etag: z.string().min(1), sizeBytes: z.number().int().positive() }).strict()) }).strict();
-const DirectOwnerSchema = z.discriminatedUnion('type', [
-	z.object({ type: z.literal('PROJECT'), id: z.number().int().positive() }),
-	z.object({ type: z.literal('EXHIBITION'), id: z.number().int().positive() }),
-]);
-const DirectSessionResponseSchema = DirectAssetUploadCreationSchema;
-const DirectStatusResponseSchema = z.object({ sessionId: z.string(), projectId: z.number().int().positive().optional(), exhibitionId: z.number().int().positive().optional(), owner: DirectOwnerSchema, kind: z.enum(['GAME', 'WEBGL', 'VIDEO', 'IMAGE', 'POSTER', 'DOCUMENT', 'ATTACHMENT']), state: z.string(), generation: z.number().int().positive(), originalName: z.string(), totalBytes: z.number().int().positive(), partSizeBytes: z.number().int().positive(), totalParts: z.number().int().positive(), expiresAt: z.string(), sourceIdentityAlgorithm: z.literal('SHA256_BLOCK_MANIFEST_V1'), sourceIdentity: z.string().regex(/^[a-f0-9]{64}$/), parts: z.array(z.object({ partNumber: z.number().int().positive(), etag: z.string(), sizeBytes: z.number().int().positive() })) });
-const DirectPartUrlsResponseSchema = z.object({ generation: z.number().int().positive(), expiresAt: z.string(), parts: z.array(z.object({ partNumber: z.number().int().positive(), url: z.string().url(), requiredHeaders: z.record(z.string(), z.string()) })) });
-const DirectCompletionResponseSchema = z.object({ status: z.enum(['VERIFYING', 'READY']), sessionId: z.string(), generation: z.number().int().positive(), sizeBytes: z.number().int().positive() });
-
 const ExportBodySchema = z.union([
 	z.object({
 		year: z.union([
@@ -705,49 +690,9 @@ export const ROUTE_RUNTIME_CONTRACTS: readonly RouteRuntimeContract[] = [
 		response: NoContentResponse,
 	}),
 	contract({
-		method: 'POST', url: '/api/admin/projects/:id/direct-game-upload-sessions', family: 'direct-asset-upload',
-		bodyBoundary: 'json', responseBoundary: 'json', params: IdParamsSchema, querystring: EmptyObjectSchema,
-		body: DirectSourceIdentityBody, response: jsonResponse(DirectSessionResponseSchema, 201),
-	}),
-	contract({
-		method: 'POST', url: '/api/admin/projects/:id/direct-webgl-upload-sessions', family: 'direct-asset-upload',
-		bodyBoundary: 'json', responseBoundary: 'json', params: IdParamsSchema, querystring: EmptyObjectSchema,
-		body: DirectSourceIdentityBody, response: jsonResponse(DirectSessionResponseSchema, 201),
-	}),
-	contract({
-		method: 'POST', url: '/api/admin/projects/:id/direct-video-upload-sessions', family: 'direct-asset-upload',
-		bodyBoundary: 'json', responseBoundary: 'json', params: IdParamsSchema, querystring: EmptyObjectSchema,
-		body: DirectSourceIdentityBody, response: jsonResponse(DirectSessionResponseSchema, 201),
-	}),
-	contract({
-		method: 'POST', url: '/api/admin/projects/:id/direct-document-upload-sessions', family: 'direct-asset-upload',
-		bodyBoundary: 'json', responseBoundary: 'json', params: IdParamsSchema, querystring: EmptyObjectSchema,
-		body: DirectSourceIdentityBody, response: jsonResponse(DirectSessionResponseSchema, 201),
-	}),
-	contract({
-		method: 'POST', url: '/api/admin/projects/:id/direct-attachment-upload-sessions', family: 'direct-asset-upload',
-		bodyBoundary: 'json', responseBoundary: 'json', params: IdParamsSchema, querystring: EmptyObjectSchema,
-		body: DirectSourceIdentityBody, response: jsonResponse(DirectSessionResponseSchema, 201),
-	}),
-	contract({
-		method: 'POST', url: '/api/admin/projects/:id/direct-image-upload-sessions', family: 'direct-asset-upload',
-		bodyBoundary: 'json', responseBoundary: 'json', params: IdParamsSchema, querystring: EmptyObjectSchema,
-		body: DirectSourceIdentityBody, response: jsonResponse(DirectSessionResponseSchema, 201),
-	}),
-	contract({
-		method: 'POST', url: '/api/admin/projects/:id/direct-poster-upload-sessions', family: 'direct-asset-upload',
-		bodyBoundary: 'json', responseBoundary: 'json', params: IdParamsSchema, querystring: EmptyObjectSchema,
-		body: DirectSourceIdentityBody, response: jsonResponse(DirectSessionResponseSchema, 201),
-	}),
-	contract({
-		method: 'POST', url: '/api/admin/exhibitions/:id/direct-image-upload-sessions', family: 'direct-asset-upload',
-		bodyBoundary: 'json', responseBoundary: 'json', params: IdParamsSchema, querystring: EmptyObjectSchema,
-		body: DirectSourceIdentityBody, response: jsonResponse(DirectSessionResponseSchema, 201),
-	}),
-	contract({
-		method: 'POST', url: '/api/admin/exhibitions/:id/direct-poster-upload-sessions', family: 'direct-asset-upload',
-		bodyBoundary: 'json', responseBoundary: 'json', params: IdParamsSchema, querystring: EmptyObjectSchema,
-		body: DirectSourceIdentityBody, response: jsonResponse(DirectSessionResponseSchema, 201),
+		method: 'POST', url: '/api/admin/direct-asset-upload-sessions', family: 'direct-asset-upload',
+		bodyBoundary: 'json', responseBoundary: 'json', params: EmptyObjectSchema, querystring: EmptyObjectSchema,
+		body: DirectAssetUploadCreateRequestSchema, response: jsonResponse(DirectAssetUploadCreationSchema, 201),
 	}),
 	contract({
 		method: 'GET', url: '/api/admin/direct-asset-upload-creations/:clientUploadId', family: 'direct-asset-upload',
@@ -758,17 +703,17 @@ export const ROUTE_RUNTIME_CONTRACTS: readonly RouteRuntimeContract[] = [
 	contract({
 		method: 'POST', url: '/api/admin/direct-asset-upload-sessions/:sessionId/part-urls', family: 'direct-asset-upload',
 		bodyBoundary: 'json', responseBoundary: 'json', params: SessionParamsSchema, querystring: EmptyObjectSchema,
-		body: DirectPartUrlsBody, response: jsonResponse(DirectPartUrlsResponseSchema),
+		body: DirectAssetUploadPartUrlsRequestSchema, response: jsonResponse(DirectAssetUploadPartUrlsResponseSchema),
 	}),
 	contract({
 		method: 'GET', url: '/api/admin/direct-asset-upload-sessions/:sessionId', family: 'direct-asset-upload',
 		bodyBoundary: 'none', responseBoundary: 'json', params: SessionParamsSchema, querystring: EmptyObjectSchema,
-		body: NoBodySchema, response: jsonResponse(DirectStatusResponseSchema),
+		body: NoBodySchema, response: jsonResponse(DirectAssetUploadStatusSchema),
 	}),
 	contract({
 		method: 'POST', url: '/api/admin/direct-asset-upload-sessions/:sessionId/complete', family: 'direct-asset-upload',
 		bodyBoundary: 'json', responseBoundary: 'json', params: SessionParamsSchema, querystring: EmptyObjectSchema,
-		body: DirectCompleteBody, response: jsonResponse(DirectCompletionResponseSchema),
+		body: DirectAssetUploadCompleteRequestSchema, response: jsonResponse(DirectAssetUploadCompletionResponseSchema),
 	}),
 	contract({
 		method: 'DELETE', url: '/api/admin/direct-asset-upload-sessions/:sessionId', family: 'direct-asset-upload',

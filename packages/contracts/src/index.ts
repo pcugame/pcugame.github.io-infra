@@ -102,19 +102,29 @@ export type {
 } from './admin-import-export.js';
 
 export type {
-	DirectGameUploadCompletionResponse,
-	DirectGameUploadCompleteRequest,
-	DirectGameUploadCreateSessionRequest,
+	DirectAssetUploadCreation,
+	DirectAssetUploadCreationLookup,
+	DirectAssetUploadCompletionResponse,
+	DirectAssetUploadCompleteRequest,
+	DirectAssetUploadCreateRequest,
 	DirectAssetUploadStatus,
 	DirectAssetUploadKind,
 	DirectAssetUploadOwner,
-	DirectGameUploadPart,
-	DirectGameUploadPartUrlsRequest,
-	DirectGameUploadPartUrlsResponse,
+	DirectAssetUploadPart,
+	DirectAssetUploadPartUrlsRequest,
+	DirectAssetUploadPartUrlsResponse,
 	DirectUploadSourceIdentity,
 	UploadKind,
 } from './game-upload.js';
 export {
+	DirectAssetUploadCreationSchema,
+	DirectAssetUploadCreationLookupSchema,
+	DirectAssetUploadCompletionResponseSchema,
+	DirectAssetUploadPartUrlsResponseSchema,
+	DirectAssetUploadStatusSchema,
+	DirectAssetUploadCreateRequestSchema,
+	DirectAssetUploadPartUrlsRequestSchema,
+	DirectAssetUploadCompleteRequestSchema,
 	DIRECT_UPLOAD_BROWSER_PART_BATCH_SIZE,
 	DIRECT_UPLOAD_PART_CAPABILITY_BATCH_MAX,
 } from './game-upload.js';
@@ -143,8 +153,6 @@ export * from './voting.js';
 export * from './connection-profiles.js';
 export * from './connection-draft.js';
 
-export { DirectAssetUploadCreationSchema, DirectAssetUploadCreationLookupSchema } from './game-upload.js';
-export type { DirectAssetUploadCreation, DirectAssetUploadCreationLookup } from './game-upload.js';
 export * from './publication.js';
 
 export * from "./awards.js";

@@ -40,8 +40,8 @@ describe('persisted project direct upload mock through the actual client', () =>
     await selectMockUser('ADMIN');
     const source = file(); const proof = await createFileSourceIdentity(source);
     const clientUploadId = crypto.randomUUID();
-    const body = { clientUploadId, originalName: source.name, totalBytes: source.size, ...proof };
-    const path = '/api/admin/projects/1/direct-game-upload-sessions';
+    const body = { owner: { type: 'PROJECT', id: 1 }, kind: 'GAME', clientUploadId, originalName: source.name, totalBytes: source.size, ...proof };
+    const path = '/api/admin/direct-asset-upload-sessions';
     const first = await request<{sessionId:string}>(path, 'POST', body);
     forgetMockCacheForTests();
     const observed = DirectAssetUploadCreationLookupSchema.parse(await request(`/api/admin/direct-asset-upload-creations/${clientUploadId}`));
@@ -136,12 +136,14 @@ describe('persisted project direct upload mock through the actual client', () =>
   });
   it('validates source identity, binding, generation, checksum, parts, ETags and resumable expiry', async () => {
     const created = await submit(); const sourceFile = file(); const source = await createFileSourceIdentity(sourceFile);
-    const createPath = `/api/admin/projects/${created.id}/direct-game-upload-sessions`;
-    await expect(request(createPath, 'POST', { originalName: sourceFile.name, totalBytes: 4, ...source, sourceIdentity: '0'.repeat(64), ...binding(created) })).rejects.toMatchObject({ status: 400 });
-    await expect(request(createPath, 'POST', { originalName: sourceFile.name, totalBytes: 4, ...source, submissionItem: { ...binding(created).submissionItem, clientToken: 'wrong' } })).rejects.toMatchObject({ status: 409 });
-    const session = await request<DirectAssetUploadStatus>(createPath, 'POST', { originalName: sourceFile.name, totalBytes: 4, ...source, ...binding(created) });
+    const createPath = '/api/admin/direct-asset-upload-sessions';
+    const target = { owner: { type: 'PROJECT', id: created.id }, kind: 'GAME', clientUploadId: crypto.randomUUID() };
+    await expect(request(createPath, 'POST', { ...target, originalName: sourceFile.name, totalBytes: 4, ...source, sourceIdentity: '0'.repeat(64), ...binding(created) })).rejects.toMatchObject({ status: 400 });
+    await expect(request(createPath, 'POST', { ...target, originalName: sourceFile.name, totalBytes: 4, ...source, submissionItem: { ...binding(created).submissionItem, clientToken: 'w'.repeat(32) } })).rejects.toMatchObject({ status: 409 });
+    const session = await request<DirectAssetUploadStatus>(createPath, 'POST', { ...target, originalName: sourceFile.name, totalBytes: 4, ...source, ...binding(created) });
     const partPath = `/api/admin/direct-asset-upload-sessions/${session.sessionId}/part-urls`;
-    await expect(request(partPath, 'POST', { generation: 2, parts: [] })).rejects.toMatchObject({ status: 409 });
+    await expect(request(partPath, 'POST', { generation: 1, parts: [] })).rejects.toMatchObject({ status: 400 });
+    await expect(request(partPath, 'POST', { generation: 2, parts: [{ partNumber: 1, checksumSha256: 'a'.repeat(43) + '=' }] })).rejects.toMatchObject({ status: 409 });
     await expect(request(partPath, 'POST', { generation: 1, parts: [{ partNumber: 2, checksumSha256: 'a'.repeat(43) + '=' }] })).rejects.toMatchObject({ status: 400 });
     const checksum = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', await sourceFile.arrayBuffer()))));
     const signed = await request<{ parts: Array<{ url: string; requiredHeaders: Record<string, string> }> }>(partPath, 'POST', { generation: 1, parts: [{ partNumber: 1, checksumSha256: checksum }] });

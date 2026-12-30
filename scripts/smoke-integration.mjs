@@ -541,7 +541,7 @@ async function createUploadSession(originalName, body, uploadKind) {
     .update(Buffer.concat(digests))
     .digest('hex');
   const { body: response } = await fetchJson(
-    `${apiBase}/api/admin/projects/${projectId}/direct-${uploadKind.toLowerCase()}-upload-sessions`,
+    `${apiBase}/api/admin/direct-asset-upload-sessions`,
     {
       method: 'POST',
       headers: {
@@ -550,6 +550,9 @@ async function createUploadSession(originalName, body, uploadKind) {
         Origin: origin,
       },
       body: JSON.stringify({
+        owner: { type: 'PROJECT', id: projectId },
+        kind: uploadKind,
+        clientUploadId: crypto.randomUUID(),
         originalName,
         totalBytes: body.length,
         declaredMimeType: 'application/zip',

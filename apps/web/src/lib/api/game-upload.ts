@@ -1,21 +1,29 @@
-/** Direct Garage multipart client for GAME, WEBGL, VIDEO, IMAGE, and POSTER. */
+/** JSON upload sessions and direct-to-storage multipart transfers. */
 
-import { putUploadPart } from './upload-part-transport';
+import { uploadPartBatch, type PartTransfer } from './upload-part-transport';
+import { retryAfterMs, wait } from './upload-retry';
 import { env } from '../env';
 import { ApiError } from './client';
 import type {
 	DirectAssetUploadCreation,
 	DirectAssetUploadCreationLookup,
-	DirectGameUploadCompletionResponse,
-	DirectGameUploadCompleteRequest,
-	DirectGameUploadCreateSessionRequest,
-	DirectGameUploadPartUrlsRequest,
-	DirectGameUploadPartUrlsResponse,
+	DirectAssetUploadCompletionResponse,
+	DirectAssetUploadCompleteRequest,
+	DirectAssetUploadCreateRequest,
+	DirectAssetUploadPartUrlsRequest,
+	DirectAssetUploadPartUrlsResponse,
 	DirectAssetUploadStatus,
 	DirectAssetUploadKind,
 	DirectAssetUploadOwner,
 } from '../../contracts';
-import { DirectAssetUploadCreationSchema, DirectAssetUploadCreationLookupSchema, DIRECT_UPLOAD_BROWSER_PART_BATCH_SIZE } from '../../contracts';
+import {
+	DirectAssetUploadCreationSchema,
+	DirectAssetUploadCreationLookupSchema,
+	DirectAssetUploadPartUrlsResponseSchema,
+	DirectAssetUploadStatusSchema,
+	DirectAssetUploadCompletionResponseSchema,
+	DIRECT_UPLOAD_BROWSER_PART_BATCH_SIZE,
+} from '../../contracts';
 import { createFileSourceIdentity } from '../file-identity';
 
 export interface DirectAssetUploadProgress {
@@ -46,7 +54,7 @@ export function isDirectUploadPreCreationRejection(cause: unknown): boolean {
 	return cause instanceof ApiError && 'rejectedBeforeCreation' in cause && cause.rejectedBeforeCreation === true;
 }
 
-export type DirectUploadCreateRequest = DirectGameUploadCreateSessionRequest & { clientUploadId: string };
+export type DirectUploadCreateRequest = Omit<DirectAssetUploadCreateRequest, 'owner' | 'kind'>;
 
 export async function getDirectAssetUploadCreation(clientUploadId: string): Promise<DirectAssetUploadCreationLookup> {
 	return DirectAssetUploadCreationLookupSchema.parse(await apiRequest(`/api/admin/direct-asset-upload-creations/${encodeURIComponent(clientUploadId)}`, { signal: AbortSignal.timeout(15_000) }));
@@ -55,8 +63,8 @@ export async function createDirectAssetUploadSession(owner: DirectAssetUploadOwn
 	try {
 		const deadline = AbortSignal.timeout(30_000);
 		const result = DirectAssetUploadCreationSchema.parse(await apiRequest(
-			`/api/admin/${owner.type === 'PROJECT' ? 'projects' : 'exhibitions'}/${owner.id}/direct-${kind.toLowerCase()}-upload-sessions`,
-			{ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal: deadline },
+			'/api/admin/direct-asset-upload-sessions',
+			{ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...request, owner, kind } satisfies DirectAssetUploadCreateRequest), signal: deadline },
 			retrySignal ? AbortSignal.any([retrySignal, deadline]) : deadline,
 		));
 		if (result.clientUploadId !== request.clientUploadId || result.owner.type !== owner.type || result.owner.id !== owner.id
@@ -88,36 +96,8 @@ function throwIfAborted(signal?: AbortSignal | null): void {
 	if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
 }
 
-function isAbortError(error: unknown): boolean {
-	return error instanceof DOMException && error.name === 'AbortError';
-}
-
-function retryAfterMs(value: string | null, fallbackMs: number): number {
-	if (!value) return fallbackMs;
-	const seconds = Number(value);
-	if (Number.isFinite(seconds) && seconds >= 0) return Math.max(1, Math.ceil(seconds * 1_000));
-	const timestamp = Date.parse(value);
-	return Number.isFinite(timestamp) ? Math.max(1, timestamp - Date.now()) : fallbackMs;
-}
-
-function wait(delayMs: number, signal?: AbortSignal | null): Promise<void> {
-	if (signal?.aborted) return Promise.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
-	return new Promise((resolve, reject) => {
-		const finish = () => {
-			signal?.removeEventListener('abort', abort);
-			resolve();
-		};
-		const abort = () => {
-			window.clearTimeout(timer);
-			reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'));
-		};
-		const timer = window.setTimeout(finish, delayMs);
-		signal?.addEventListener('abort', abort, { once: true });
-	});
-}
-
 function isTransientControlError(error: unknown): boolean {
-	return !(error instanceof ApiError) || error.status === 429 || error.status >= 500;
+	return !(error instanceof InvalidUploadResponse) && (!(error instanceof ApiError) || error.status === 429 || error.status >= 500);
 }
 
 async function apiRequest<T>(
@@ -177,24 +157,25 @@ export type DirectAssetUploadSession = {
 	kind: DirectAssetUploadKind;
 };
 
-function checksumBase64(bytes: ArrayBuffer): string {
-	const view = new Uint8Array(bytes);
-	let binary = '';
-	// Avoid spreading a multi-megabyte typed array into String.fromCharCode.
-	for (let offset = 0; offset < view.length; offset += 0x8000) {
-		binary += String.fromCharCode(...view.subarray(offset, Math.min(offset + 0x8000, view.length)));
-	}
-	return btoa(binary);
+// A SHA-256 digest contains exactly 32 bytes, independent of part size.
+function checksumBase64(digest: ArrayBuffer): string {
+	return btoa(String.fromCharCode(...new Uint8Array(digest)));
+}
+
+class InvalidUploadResponse extends Error {
+	constructor() { super('서버 응답이 현재 업로드와 일치하지 않습니다. 진행 상태를 다시 확인해 주세요.'); }
 }
 
 export async function getDirectAssetUploadStatus(
 	sessionId: string,
 	signal?: AbortSignal,
 ): Promise<DirectAssetUploadStatus> {
-	return apiRequest<DirectAssetUploadStatus>(
+	const result = DirectAssetUploadStatusSchema.safeParse(await apiRequest(
 		`/api/admin/direct-asset-upload-sessions/${sessionId}`,
 		{ signal },
-	);
+	));
+	if (!result.success || result.data.sessionId !== sessionId) throw new InvalidUploadResponse();
+	return result.data;
 }
 
 export async function cancelDirectAssetUploadSession(sessionId: string): Promise<void> {
@@ -214,10 +195,7 @@ export async function waitForDirectAssetReady(
 		if (options.signal?.aborted) throw options.signal.reason ?? new DOMException('Aborted', 'AbortError');
 		let status: DirectAssetUploadStatus;
 		try {
-			status = await apiRequest<DirectAssetUploadStatus>(
-				`/api/admin/direct-asset-upload-sessions/${sessionId}`,
-				{ signal: options.signal },
-			);
+			status = await getDirectAssetUploadStatus(sessionId, options.signal);
 			transientFailures = 0;
 		} catch (error) {
 			if (options.signal?.aborted || !isTransientControlError(error)) throw error;
@@ -239,58 +217,8 @@ export async function waitForDirectAssetReady(
 	}
 }
 
-/**
- * Garage UploadPart is deliberately outside the API control plane. Mock mode
- * uses an in-memory presigned-capability simulator so local UI exercises the
- * same session/part/complete flow without falling back to an API byte relay.
- */
-class DirectUploadPartError extends Error {
-	readonly status: number;
-	readonly retryAfterMilliseconds: number | undefined;
-
-	constructor(
-		status: number,
-		retryAfterMilliseconds: number | undefined,
-		options?: { cause?: unknown },
-	) {
-		super(`Direct UploadPart failed (${status || 'network'})`, options);
-		this.name = 'DirectUploadPartError';
-		this.status = status;
-		this.retryAfterMilliseconds = retryAfterMilliseconds;
-	}
-}
-
-async function putDirectUploadPart(
-	capability: { url: string; requiredHeaders: Record<string, string> },
-	body: Blob,
-	signal?: AbortSignal,
-	onProgress?: (bytes: number) => void,
-): Promise<string> {
-	throwIfAborted(signal);
-
-	let response: { ok: boolean; status: number; headers: Pick<Headers, 'get'> };
-	try {
-		response = await putUploadPart(capability, body, signal, onProgress);
-	} catch (error) {
-		throwIfAborted(signal);
-		if (isAbortError(error)) throw error;
-		throw new DirectUploadPartError(0, undefined, { cause: error });
-	}
-	if (!response.ok) {
-		throw new DirectUploadPartError(
-			response.status,
-			response.status === 429
-				? retryAfterMs(response.headers.get('retry-after'), 1_000)
-				: undefined,
-		);
-	}
-	const etag = response.headers.get('etag');
-	if (!etag) throw new Error('Direct UploadPart response omitted ETag');
-	return etag;
-}
-
 type PreparedPart = { partNumber: number; body: Blob; checksumSha256: string };
-type PartCapability = DirectGameUploadPartUrlsResponse['parts'][number];
+type PartCapability = DirectAssetUploadPartUrlsResponse['parts'][number];
 
 async function requestPartCapabilities(
 	session: DirectAssetUploadSession,
@@ -298,7 +226,7 @@ async function requestPartCapabilities(
 	signal?: AbortSignal,
 ): Promise<Map<number, PartCapability>> {
 	throwIfAborted(signal);
-	const signed = await apiRequest<DirectGameUploadPartUrlsResponse>(
+	const result = await apiRequest(
 		`/api/admin/direct-asset-upload-sessions/${session.sessionId}/part-urls`,
 		{
 			method: 'POST',
@@ -306,11 +234,12 @@ async function requestPartCapabilities(
 			body: JSON.stringify({
 				generation: session.generation,
 				parts: parts.map(({ partNumber, checksumSha256 }) => ({ partNumber, checksumSha256 })),
-			} satisfies DirectGameUploadPartUrlsRequest),
+			} satisfies DirectAssetUploadPartUrlsRequest),
 		},
 		signal,
 	);
 	throwIfAborted(signal);
+	const signed = DirectAssetUploadPartUrlsResponseSchema.parse(result);
 	if (signed.generation !== session.generation || signed.parts.length !== parts.length) {
 		throw new Error('Direct upload capability response did not match the session generation');
 	}
@@ -325,38 +254,41 @@ async function requestPartCapabilities(
 	return capabilities;
 }
 
-async function putPartWithBoundedRetry(
-	session: DirectAssetUploadSession,
-	part: PreparedPart,
-	initialCapability: PartCapability,
-	signal?: AbortSignal,
-	onProgress?: (bytes: number) => void,
-): Promise<string> {
-	let capability = initialCapability;
-	for (let attempt = 0; ; attempt += 1) {
-		throwIfAborted(signal);
-		try {
-			onProgress?.(0);
-			return await putDirectUploadPart(capability, part.body, signal, onProgress);
-		} catch (error) {
-			onProgress?.(0);
-			throwIfAborted(signal);
-			if (isAbortError(error)) throw error;
-			if (!(error instanceof DirectUploadPartError) || attempt >= UPLOAD_PART_RETRY_ATTEMPTS) throw error;
-			if (error.status === 429) {
-				await wait(error.retryAfterMilliseconds ?? Math.min(30_000, 1_000 * (2 ** attempt)), signal);
-				continue;
+async function transferBatch(session: DirectAssetUploadSession, prepared: PreparedPart[], transfer: PartTransfer) {
+	const { signal } = transfer;
+	const capabilities = await requestPartCapabilities(session, prepared, signal);
+	let pending = prepared;
+	for (let attempt = 0; ; attempt++) {
+		const failed = await uploadPartBatch(pending.map(({ partNumber, body }) => ({
+			...capabilities.get(partNumber)!, body,
+		})), transfer);
+		signal?.throwIfAborted();
+		if (!failed.size) return;
+		const refresh: PreparedPart[] = [];
+		let delay = 0;
+		pending = pending.filter(part => failed.has(part.partNumber));
+		for (const part of pending) {
+			const { status, retryAt } = failed.get(part.partNumber)!;
+			if (attempt >= UPLOAD_PART_RETRY_ATTEMPTS || (status > 0 && status < 500 && ![401, 403, 429].includes(status))) {
+				throw new Error('Direct UploadPart failed (' + (status || 'network') + ')');
 			}
-			if (error.status !== 0 && error.status !== 401 && error.status !== 403 && error.status < 500) throw error;
-			await wait(Math.min(8_000, 500 * (2 ** attempt)), signal);
-			const refreshed = await requestPartCapabilities(session, [part], signal);
-			capability = refreshed.get(part.partNumber)!;
+			if (retryAt !== undefined) {
+				delay = Math.max(delay, retryAt - Date.now());
+			} else {
+				refresh.push(part);
+				delay = Math.max(delay, Math.min(8_000, 500 * (2 ** attempt)));
+			}
+		}
+		if (delay > 0) await wait(delay, signal);
+		if (refresh.length) {
+			const renewed = await requestPartCapabilities(session, refresh, signal);
+			for (const [number, capability] of renewed) capabilities.set(number, capability);
 		}
 	}
 }
 
 /**
- * Canonical GAME/WEBGL data-plane client.  `resume` is recovered from an
+ * Direct multipart data-plane client.  `resume` is recovered from an
  * earlier status result; completed Garage parts are not uploaded again.
  */
 export async function uploadDirectAssetFile(
@@ -376,7 +308,7 @@ export async function uploadDirectAssetFile(
 		voteId?: string;
 		signal?: AbortSignal;
 	} = {},
-): Promise<DirectGameUploadCompletionResponse> {
+): Promise<DirectAssetUploadCompletionResponse> {
 	const owner: DirectAssetUploadOwner = typeof ownerOrProjectId === 'number'
 		? { type: 'PROJECT', id: ownerOrProjectId }
 		: ownerOrProjectId;
@@ -427,11 +359,10 @@ export async function uploadDirectAssetFile(
 			return { status: created.state === 'READY' ? 'READY' : 'VERIFYING', sessionId: session.sessionId, generation: session.generation, sizeBytes: file.size };
 		}
 		if (['REJECTED', 'CANCELLED', 'EXPIRED'].includes(created.state)) throw new Error(`업로드가 종료되었습니다 (${created.state}). 새 업로드 시작 전에 상태를 확인해 주세요.`);
-
 	}
 	if (options.resume) options.onSession?.(session);
 	throwIfAborted(options.signal);
-	const parts: DirectGameUploadCompleteRequest['parts'] = [...uploaded.entries()]
+	const parts: DirectAssetUploadCompleteRequest['parts'] = [...uploaded.entries()]
 		.map(([partNumber, part]) => ({ partNumber, ...part }))
 		.sort((a, b) => a.partNumber - b.partNumber);
 	let uploadedBytes = parts.reduce((total, part) => total + part.sizeBytes, 0);
@@ -461,26 +392,36 @@ export async function uploadDirectAssetFile(
 				checksumSha256: checksumBase64(checksum),
 			});
 		}
-		const capabilities = await requestPartCapabilities(session, prepared, options.signal);
-		for (const part of prepared) {
-			throwIfAborted(options.signal);
-			const capability = capabilities.get(part.partNumber);
-			if (!capability) throw new Error('Direct upload capability was not issued');
-			const etag = await putPartWithBoundedRetry(session, part, capability, options.signal, bytes => report('uploading', bytes));
-			parts.push({ partNumber: part.partNumber, etag, sizeBytes: part.body.size });
-			uploadedBytes += part.body.size;
-			report(parts.length === session.totalParts ? 'transferred' : 'uploading');
-			throwIfAborted(options.signal);
-		}
+		const inFlight = new Map<number, number>();
+		const bytesInFlight = () => Array.from(inFlight.values()).reduce((sum, bytes) => sum + bytes, 0);
+		await transferBatch(session, prepared, {
+			signal: options.signal,
+			progress(partNumber, bytes) {
+				inFlight.set(partNumber, bytes);
+				report('uploading', bytesInFlight());
+			},
+			confirm(partNumber, etag) {
+				inFlight.delete(partNumber);
+				const sizeBytes = Math.min(session.partSizeBytes, file.size - (partNumber - 1) * session.partSizeBytes);
+				parts.push({ partNumber, etag, sizeBytes });
+				uploadedBytes += sizeBytes;
+				report(parts.length === session.totalParts ? 'transferred' : 'uploading', bytesInFlight());
+			},
+		});
 	}
+	if (parts.length !== session.totalParts || uploadedBytes !== file.size) throw new Error('Incomplete upload receipts');
 	parts.sort((a, b) => a.partNumber - b.partNumber);
 	throwIfAborted(options.signal);
 	report('completing');
-	const completion = await apiRequest<DirectGameUploadCompletionResponse>(`/api/admin/direct-asset-upload-sessions/${session.sessionId}/complete`, {
+	const result = await apiRequest(`/api/admin/direct-asset-upload-sessions/${session.sessionId}/complete`, {
 		method: 'POST', headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ generation: session.generation, parts } satisfies DirectGameUploadCompleteRequest),
+		body: JSON.stringify({ generation: session.generation, parts } satisfies DirectAssetUploadCompleteRequest),
 	}, options.signal);
 	throwIfAborted(options.signal);
+	const completion = DirectAssetUploadCompletionResponseSchema.parse(result);
+	if (completion.sessionId !== session.sessionId || completion.generation !== session.generation || completion.sizeBytes !== file.size) {
+		throw new InvalidUploadResponse();
+	}
 	report(completion.status === 'READY' ? 'ready' : 'verifying');
 	return completion;
 }

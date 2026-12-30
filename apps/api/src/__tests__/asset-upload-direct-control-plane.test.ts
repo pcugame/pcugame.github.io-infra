@@ -7,7 +7,7 @@ import {
 } from '../modules/admin/game-upload/source-identity.js';
 import { createAssetUploadService } from '../modules/asset-upload/service.js';
 import type { AssetUploadRepository, AssetUploadSessionRecord } from '../modules/asset-upload/ports.js';
-import { DIRECT_UPLOAD_PART_CAPABILITY_BATCH_MAX } from '@pcu/contracts';
+import { DirectAssetUploadCreateRequestSchema, DIRECT_UPLOAD_PART_CAPABILITY_BATCH_MAX } from '@pcu/contracts';
 import { reservePartCapabilityCount } from '../modules/asset-upload/repository.js';
 
 function sourceProof(bytes: Buffer) {
@@ -86,7 +86,7 @@ describe('canonical direct GAME control plane', () => {
 	it('persists ALLOCATING before Garage allocation and never exposes an API UploadPart body path', async () => {
 		const { service, repository, storage } = harness();
 		const bytes = Buffer.from('fixture');
-		await expect(service.createGameSession({ id: 11, role: 'USER' }, 7, { originalName: 'game.zip', totalBytes: bytes.length, ...sourceProof(bytes) })).resolves.toMatchObject({ generation: 1, totalParts: 2 });
+		await expect(service.createSession({ id: 11, role: 'USER' }, { owner: { type: 'PROJECT', id: 7 }, kind: 'GAME', clientUploadId: crypto.randomUUID(), originalName: 'game.zip', totalBytes: bytes.length, ...sourceProof(bytes) })).resolves.toMatchObject({ generation: 1, totalParts: 2 });
 		expect(repository.createAllocating).toHaveBeenCalledBefore(storage.createMultipart as never);
 		expect(repository.expireStaleAllocations).toHaveBeenCalledWith({ type: 'PROJECT', id: 7 });
 		expect(storage).not.toHaveProperty('uploadPart');
@@ -100,14 +100,14 @@ describe('canonical direct GAME control plane', () => {
 		const bytes = Buffer.from('fixture');
 		storage.createMultipart.mockRejectedValueOnce(new Error('Garage connection reset'));
 
-		await expect(service.createGameSession({ id: 11, role: 'USER' }, 7, {
+		await expect(service.createSession({ id: 11, role: 'USER' }, { owner: { type: 'PROJECT', id: 7 }, kind: 'GAME', clientUploadId: crypto.randomUUID(),
 			originalName: 'game.zip', totalBytes: bytes.length, ...sourceProof(bytes),
 		})).rejects.toMatchObject({ statusCode: 503 });
 		expect(repository.failAllocation).toHaveBeenCalledWith(expect.objectContaining({
 			sessionId: 'direct-game-1', generation: 1, reason: expect.stringContaining('Garage connection reset'),
 		}));
 
-		await expect(service.createGameSession({ id: 11, role: 'USER' }, 7, {
+		await expect(service.createSession({ id: 11, role: 'USER' }, { owner: { type: 'PROJECT', id: 7 }, kind: 'GAME', clientUploadId: crypto.randomUUID(),
 			originalName: 'game.zip', totalBytes: bytes.length, ...sourceProof(bytes),
 		})).resolves.toMatchObject({ sessionId: 'direct-game-1' });
 		expect(repository.createAllocating).toHaveBeenCalledTimes(2);
@@ -123,14 +123,44 @@ describe('canonical direct GAME control plane', () => {
 	it('creates IMAGE/POSTER sessions with exactly one authorized domain owner', async () => {
 		const { service, repository } = harness();
 		const bytes = Buffer.from('fixture');
-		await expect(service.createImageSession({ id: 11, role: 'USER' }, 7, {
+		await expect(service.createSession({ id: 11, role: 'USER' }, { owner: { type: 'PROJECT', id: 7 }, kind: 'IMAGE', clientUploadId: crypto.randomUUID(),
 			originalName: 'photo.png', totalBytes: bytes.length, declaredMimeType: 'image/png', ...sourceProof(bytes),
 		})).resolves.toMatchObject({ owner: { type: 'PROJECT', id: 7 } });
 		expect(repository.createAllocating).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'IMAGE', projectId: 7, exhibitionId: null }));
-		await expect(service.createExhibitionPosterSession({ id: 11, role: 'ADMIN' }, 9, {
+		await expect(service.createSession({ id: 11, role: 'ADMIN' }, { owner: { type: 'EXHIBITION', id: 9 }, kind: 'POSTER', clientUploadId: crypto.randomUUID(),
 			originalName: 'poster.pdf', totalBytes: bytes.length, declaredMimeType: 'application/pdf', ...sourceProof(bytes),
 		})).resolves.toMatchObject({ owner: { type: 'EXHIBITION', id: 9 } });
 		expect(repository.createAllocating).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'POSTER', projectId: null, exhibitionId: 9 }));
+	});
+
+	it('requires an explicit owner, kind and recovery ID in the shared JSON contract', () => {
+		const request = {
+			owner: { type: 'PROJECT', id: 7 }, kind: 'DOCUMENT', clientUploadId: crypto.randomUUID(),
+			originalName: 'notes.txt', totalBytes: 1, ...sourceProof(Buffer.from('x')),
+		};
+		expect(DirectAssetUploadCreateRequestSchema.parse(request)).toEqual(request);
+		for (const change of [
+			{ clientUploadId: undefined }, { kind: 'UNKNOWN' }, { owner: { type: 'PROJECT', id: 0 } },
+			{ owner: { type: 'EXHIBITION', id: 2, projectId: 3 } }, { uploadKind: 'GAME' },
+		]) expect(DirectAssetUploadCreateRequestSchema.safeParse({ ...request, ...change }).success).toBe(false);
+	});
+
+	it('rejects incompatible owner, MIME, voting and submission combinations before allocation', async () => {
+		const { service, repository, storage } = harness();
+		const actor = { id: 11, role: 'ADMIN' };
+		const request = {
+			owner: { type: 'EXHIBITION' as const, id: 9 }, clientUploadId: crypto.randomUUID(),
+			originalName: 'poster.png', totalBytes: 1, ...sourceProof(Buffer.from('x')),
+		};
+		for (const change of [
+			{ kind: 'GAME' }, { kind: 'IMAGE', declaredMimeType: 'image/gif' },
+			{ kind: 'IMAGE', declaredMimeType: 'image/png', voteId: crypto.randomUUID() },
+			{ kind: 'POSTER', submissionItem: { id: crypto.randomUUID(), clientToken: 'a'.repeat(32) } },
+		] as const) {
+			await expect(service.createSession(actor, { ...request, ...change })).rejects.toMatchObject({ statusCode: 400 });
+		}
+		expect(repository.createAllocating).not.toHaveBeenCalled();
+		expect(storage.createMultipart).not.toHaveBeenCalled();
 	});
 
 	it('uses Garage ListParts as the completion authority and transitions only to VERIFYING', async () => {
@@ -167,22 +197,28 @@ describe('canonical direct GAME control plane', () => {
 		expect(repository.revertUploading).not.toHaveBeenCalled();
 	});
 
-	it('returns the durable VERIFYING outcome when ambiguous completion loses its mark CAS', async () => {
-		const current = session();
-		const { service, storage, repository } = harness(current);
-		storage.completeMultipart.mockRejectedValueOnce(new Error('Garage connection reset'));
-		storage.head.mockResolvedValueOnce({ size: 7, etag: '"complete"' });
-		(repository.markVerifying as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(false);
-		(repository.findById as unknown as ReturnType<typeof vi.fn>)
-			.mockResolvedValueOnce(current)
-			.mockResolvedValueOnce(session({ state: 'VERIFYING' }));
+	it.each(['VERIFYING', 'READY', 'REJECTED', 'CANCELLED', 'EXPIRED'] as const)(
+		'resolves ambiguous completion consistently with a repeated completion after the session reaches %s',
+		async state => {
+			const current = session();
+			const { service, storage, repository } = harness(current);
+			storage.completeMultipart.mockRejectedValueOnce(new Error('Garage connection reset'));
+			storage.head.mockResolvedValueOnce({ size: 7, etag: '"complete"' });
+			vi.mocked(repository.markVerifying).mockResolvedValueOnce(false);
+			vi.mocked(repository.findById).mockResolvedValueOnce(current).mockResolvedValueOnce(session({ state }));
 
-		await expect(service.complete({ id: 11, role: 'USER' }, 'direct-game-1', {
-			generation: 1,
-			parts: [{ partNumber: 1, etag: 'one', sizeBytes: 5 }, { partNumber: 2, etag: 'two', sizeBytes: 2 }],
-		})).resolves.toMatchObject({ status: 'VERIFYING', generation: 1, sizeBytes: 7 });
-		expect(repository.markVerifying).toHaveBeenCalledOnce();
-	});
+			const completion = service.complete({ id: 11, role: 'USER' }, 'direct-game-1', {
+				generation: 1,
+				parts: [{ partNumber: 1, etag: 'one', sizeBytes: 5 }, { partNumber: 2, etag: 'two', sizeBytes: 2 }],
+			});
+			if (state === 'VERIFYING' || state === 'READY') {
+				await expect(completion).resolves.toMatchObject({ status: state, generation: 1, sizeBytes: 7 });
+			} else {
+				await expect(completion).rejects.toMatchObject({ statusCode: 409 });
+			}
+			expect(repository.markVerifying).toHaveBeenCalledOnce();
+		},
+	);
 
 	it('reverts only its own unexpired completion lease when no completed object exists', async () => {
 		const { service, storage, repository } = harness();
@@ -207,7 +243,7 @@ describe('canonical direct GAME control plane', () => {
 	it('allocates WEBGL through the same byte-free multipart control path', async () => {
 		const { service, repository, storage } = harness();
 		const bytes = Buffer.from('webgl-fixture');
-		await expect(service.createWebglSession({ id: 11, role: 'USER' }, 7, {
+		await expect(service.createSession({ id: 11, role: 'USER' }, { owner: { type: 'PROJECT', id: 7 }, kind: 'WEBGL', clientUploadId: crypto.randomUUID(),
 			originalName: 'webgl.zip', totalBytes: bytes.length, ...sourceProof(bytes),
 		})).resolves.toMatchObject({ generation: 1, totalParts: 3 });
 		expect(repository.createAllocating).toHaveBeenCalledWith(expect.objectContaining({ kind: 'WEBGL' }));
@@ -220,10 +256,10 @@ describe('canonical direct GAME control plane', () => {
 			partSizeBytes: 16 * 1024 * 1024,
 			maxBytesFor: () => maximum,
 		});
-		await expect(service.createGameSession({ id: 11, role: 'USER' }, 7, {
+		await expect(service.createSession({ id: 11, role: 'USER' }, { owner: { type: 'PROJECT', id: 7 }, kind: 'GAME', clientUploadId: crypto.randomUUID(),
 			originalName: 'maximum.zip', totalBytes: maximum, ...sourceProofForSize(maximum),
 		})).resolves.toMatchObject({ totalParts: 320, partSizeBytes: 16 * 1024 * 1024 });
-		await expect(service.createGameSession({ id: 11, role: 'USER' }, 7, {
+		await expect(service.createSession({ id: 11, role: 'USER' }, { owner: { type: 'PROJECT', id: 7 }, kind: 'GAME', clientUploadId: crypto.randomUUID(),
 			originalName: 'too-large.zip', totalBytes: maximum + 1, ...sourceProofForSize(maximum + 1),
 		})).rejects.toMatchObject({ statusCode: 400 });
 		expect(repository.createAllocating).toHaveBeenCalledTimes(1);
@@ -286,7 +322,7 @@ describe('canonical direct GAME control plane', () => {
 	it('allocates VIDEO as opaque bytes and leaves MIME verification to the worker', async () => {
 		const { service, repository, storage } = harness();
 		const bytes = Buffer.from('video-fixture');
-		await expect(service.createVideoSession({ id: 11, role: 'USER' }, 7, {
+		await expect(service.createSession({ id: 11, role: 'USER' }, { owner: { type: 'PROJECT', id: 7 }, kind: 'VIDEO', clientUploadId: crypto.randomUUID(),
 			originalName: 'demo.mp4', totalBytes: bytes.length, ...sourceProof(bytes),
 		})).resolves.toMatchObject({ generation: 1, totalParts: 3 });
 		expect(repository.createAllocating).toHaveBeenCalledWith(expect.objectContaining({
