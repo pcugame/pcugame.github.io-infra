@@ -198,9 +198,11 @@ describe.each(['admin', 'user'] as const)('%s registration shared layout', (mode
 		expect(within(screen.getByRole('dialog')).getByRole('button', { name: '이전' }).hasAttribute('disabled')).toBe(true);
 		const backdrop = screen.getByRole('dialog').parentElement!;
 		await act(async () => { await new Promise(resolve => setTimeout(resolve)); });
-		fireEvent.pointerDown(backdrop, { button: 0 });
+		fireEvent.pointerDown(backdrop, { button: 0, pointerType: 'mouse' });
+		fireEvent.pointerUp(backdrop, { button: 0, pointerType: 'mouse' });
 		fireEvent.click(backdrop);
-		expect(screen.queryByRole('dialog')).toBeNull();
+		// Radix defers outside dismissal until the click has propagated.
+		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 		expect(controls.submit).not.toHaveBeenCalled();
 		expect(controls.upload).not.toHaveBeenCalled();
 	});
