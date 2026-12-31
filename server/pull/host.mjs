@@ -84,7 +84,7 @@ export async function handle({ run, request }, {
     const directory = checkout(request.source, path);
     if (request.image) {
       record('pull');
-      pull(request.image);
+      pull(request.image, directory);
     }
     const stage = name => {
       record(name);
@@ -111,12 +111,11 @@ async function main(mode) {
   const config = join(process.env.HOME, '.config/pcu-release');
   const credential = join(config, 'github.token');
   const token = present(credential) ? privateFile(credential) : '';
-  const username = token ? privateFile(join(config, 'ghcr.user')) : undefined;
   const privateKey = createPrivateKey(privateFile(join(config, 'receipt.key')));
   const smoke = join(config, 'smoke-url');
   const probe = requestFor({ operation: 'check-pull', image: '', source: '0'.repeat(40), key: '1-1' });
-  if ((token && !/^[A-Za-z0-9-]+$/.test(username)) || verifiedPhase(probe, [signedStatus(probe, 'complete', privateKey)]) !== 'complete') {
-    throw new Error('Production receipt key or registry user mismatch');
+  if (verifiedPhase(probe, [signedStatus(probe, 'complete', privateKey)]) !== 'complete') {
+    throw new Error('Production receipt key mismatch');
   }
   const api = github(token);
   const work = await discover(api);
@@ -132,7 +131,7 @@ async function main(mode) {
     confirm: () => confirmActive(run, api),
     report: phase => api('/statuses/' + request.source, signedStatus(request, phase, privateKey)),
     waitPages: mode => waitForPages(run, api, mode),
-    pull: image => pullImage(image, username, token),
+    pull: pullImage,
   });
 }
 

@@ -13,7 +13,7 @@ import { github, publicKey, readRequest, requestFor, signedStatus, verifiedPhase
 
 const repo = { full_name: 'pcugame/pcugame.github.io-infra', id: 42 };
 const source = 'a'.repeat(40), digest = 'b'.repeat(64);
-const image = 'ghcr.io/pcugame/pcu-graduationproject-v2-api@sha256:' + digest;
+const image = 'ghcr.io/pcugame/pcu-graduationproject-v2-api-public@sha256:' + digest;
 const key = '234-2';
 const run = {
   path: '.github/workflows/release-api-cutover.yml', id: 234, run_number: 67, run_attempt: 2,
@@ -22,7 +22,7 @@ const run = {
 };
 // A literal, independently constructed fixture. Do not generate the host's
 // expected request with the runner serializer.
-const request = { key, source, operation: 'release', image, name: 'pcu-pull-v1-234-2-release-' + digest };
+const request = { key, source, operation: 'release', image, name: 'pcu-pull-v2-234-2-release-' + digest };
 const artifact = {
   name: request.name, created_at: '2026-12-30T12:00:00Z', expired: false,
   workflow_run: { id: 234, head_sha: source, head_branch: 'master', head_repository_id: 42, repository_id: 42 },
@@ -111,7 +111,7 @@ test('expired, ambiguous, stale and unrelated metadata cannot select a command o
     assert.throws(() => readRequest(run, [{ ...artifact, ...bad }], now));
   }
   for (const op of ['snapshot', 'enable-build-review', 'check-pull']) {
-    const name = 'pcu-pull-v1-234-2-' + op + '-none';
+    const name = 'pcu-pull-v2-234-2-' + op + '-none';
     assert.deepEqual(readRequest(run, [{ ...artifact, name }], now), { ...request, name, operation: op, image: '' });
   }
 });
@@ -244,31 +244,26 @@ test('only a confirmed pre-migration boundary followed by verified Pages permits
   assert.deepEqual(stages, ['preflight', 'backup', 'assert-pre-migration']);
 });
 
-test('registry login uses stdin, the digest is pulled once and the auth directory is removed even on error', t => {
-  const original = process.env.XDG_RUNTIME_DIR;
-  const path = temporary(t);
-  process.env.XDG_RUNTIME_DIR = path;
-  t.after(() => {
-    if (original == null) delete process.env.XDG_RUNTIME_DIR;
-    else process.env.XDG_RUNTIME_DIR = original;
-  });
-  let auth;
+test('public pull uses an empty auth file and never retries or passes a token to Podman', () => {
+  assert.deepEqual(JSON.parse(readFileSync('server/deploy/anonymous.json')), { auths: {} });
   const events = [];
-  assert.throws(() => pullImage(image, 'user', 'fixture-token', (command, args, { input }) => {
+  assert.throws(() => pullImage(image, '/reviewed', (command, args, options) => {
     events.push(command);
-    assert.ok(!args.join(' ').includes('fixture-token'));
-    if (command === 'podman') {
-      assert.equal(input, 'fixture-token');
-      assert.equal(args.at(-1), 'ghcr.io');
-      auth = args[2];
-      writeFileSync(auth, 'private');
-    } else {
-      assert.deepEqual(args, ['--kill-after=30s', '60m', 'podman', 'pull', '--authfile', auth, '--quiet', image]);
-      throw new Error('network failure');
-    }
+    assert.deepEqual(args.map(a => a.replaceAll('\\', '/')), ['--kill-after=30s', '60m', 'podman', 'pull',
+      '--authfile', '/reviewed/deploy/anonymous.json', '--tls-verify=true', '--quiet', image]);
+    assert.deepEqual(Object.keys(options.env).sort(), ['HOME', 'PATH', 'XDG_RUNTIME_DIR']);
+    assert.equal(options.stdio[0], 'ignore');
+    assert.equal(options.input, undefined);
+    throw new Error('network failure');
   }), /network failure/);
-  assert.deepEqual(events, ['podman', 'timeout']);
-  assert.equal(existsSync(auth), false);
+  assert.deepEqual(events, ['timeout']);
+});
+
+test('the old private repository and its requests cannot authorize a public release', () => {
+  const old = image.replace('-public@', '@');
+  assert.throws(() => requestFor({ ...request, image: old }), /immutable image/);
+  const previous = { ...artifact, name: 'pcu-pull-v1-234-2-release-' + digest };
+  assert.equal(readRequest(run, [previous], now), null);
 });
 
 test('checkout refuses a moved branch or symlinks before materializing any files', t => {
@@ -364,7 +359,7 @@ function listener(t, failure = '') {
   };
   const options = {
     deployDir, confirm: () => stage('confirm'), checkout: () => { stage('checkout'); return 'reviewed'; },
-    pull: input => { assert.equal(input, image); stage('pull'); },
+    pull: (input, dir) => { assert.equal(input, image); assert.equal(dir, 'reviewed'); stage('pull'); },
     report: stage, waitPages: mode => stage('pages-' + mode), execute: stage,
   };
   const path = (...parts) => join(deployDir, 'pull-state', ...parts);

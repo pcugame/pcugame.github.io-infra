@@ -6,7 +6,7 @@ case "${RELEASE_OPERATION:-}" in
       echo 'Only a forward fix accepts manual image and acknowledgement inputs' >&2; exit 1;
     } ;;
   forward-fix)
-    [[ "${FINAL_IMAGE:-}" =~ ^ghcr\.io/pcugame/pcu-graduationproject-v2-api@sha256:[0-9a-f]{64}$ ]] || {
+    [[ "${FINAL_IMAGE:-}" =~ ^ghcr\.io/pcugame/pcu-graduationproject-v2-api-public@sha256:[0-9a-f]{64}$ ]] || {
       echo 'final_api_image must be an immutable @sha256 digest in the authorized repository' >&2; exit 1;
     }
     [[ "${FORWARD_FIX_ACKNOWLEDGEMENT:-}" == I_ACKNOWLEDGE_CONTRACT_FORWARD_FIX ]] || {

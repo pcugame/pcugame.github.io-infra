@@ -8,7 +8,7 @@ import { CONTROL_REPOSITORY as repo } from '../verify-github-release-boundaries.
 
 export const publicKey = readFileSync(new URL('./receipt.pub', import.meta.url));
 export const workflow = 'release-api-cutover.yml';
-export const prefix = 'pcu-pull-v1-';
+export const prefix = 'pcu-pull-v2-';
 const states = {
   accepted: 'pending', healthy: 'pending', recoverable: 'pending',
   complete: 'success', failed: 'failure', recovered: 'failure',
@@ -42,7 +42,7 @@ export function readRequest(run, artifacts, now = Date.now()) {
   const fields = name.slice(start.length).match(/^([a-z-]+)-(none|[a-f0-9]{64})$/);
   if (!fields) throw new Error('Malformed production request');
   const [, operation, digest] = fields;
-  const image = digest === 'none' ? '' : 'ghcr.io/pcugame/pcu-graduationproject-v2-api@sha256:' + digest;
+  const image = digest === 'none' ? '' : 'ghcr.io/pcugame/pcu-graduationproject-v2-api-public@sha256:' + digest;
   const request = requestFor({ source: run.head_sha, key, operation, image });
   if (request.name !== name) throw new Error('Unexpected production request name');
   return request;

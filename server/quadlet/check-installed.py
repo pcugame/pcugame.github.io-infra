@@ -47,10 +47,12 @@ try:
             raise ValueError()
         actual, wanted = current.read_text(), candidate.read_text()
         if candidate.suffix == '.container' and candidate.stem != 'gp-postgres':
-            pattern = r'^Image=ghcr\.io/pcugame/pcu-graduationproject-v2-api@sha256:[0-9a-f]{64}$'
-            if len(re.findall(pattern, actual, flags=re.M)) != 1:
+            # Only the already installed definition may still be private.
+            pattern = r'^Image=ghcr\.io/pcugame/pcu-graduationproject-v2-api-public@sha256:[0-9a-f]{64}$'
+            previous = r'^Image=ghcr\.io/pcugame/pcu-graduationproject-v2-api(?:-public)?@sha256:[0-9a-f]{64}$'
+            if len(re.findall(previous, actual, flags=re.M)) != 1 or len(re.findall(pattern, wanted, flags=re.M)) != 1:
                 raise ValueError()
-            actual = re.sub(pattern, 'Image=RELEASE', actual, flags=re.M)
+            actual = re.sub(previous, 'Image=RELEASE', actual, flags=re.M)
             wanted = re.sub(pattern, 'Image=RELEASE', wanted, flags=re.M)
         if actual != wanted:
             raise ValueError()

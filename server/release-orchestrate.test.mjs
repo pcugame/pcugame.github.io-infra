@@ -36,7 +36,7 @@ if (process.argv[2] === 'read') console.log('https://example.test/object');
   write('bin/podman', `#!/usr/bin/env bash
 set -eu
 case "$*" in
-  login*) cat >/dev/null ;;
+  login*) exit 91 ;;
   *State.Status*) echo running ;;
   *image\\ inspect*revision*) if [[ "\${3:-}" == gp-worker-video && "\${FAIL_STAGE:-}" == worker-source ]]; then echo wrong; exit; fi; echo "\${ACTUAL_SOURCE:-$RELEASE_SOURCE_SHA}" ;;
   *image\\ inspect*Digest*) if [[ "\${3:-}" == gp-worker-video && "\${FAIL_STAGE:-}" == worker-digest ]]; then echo wrong; exit; fi; echo "\${ACTUAL_DIGEST:-\${FINAL_IMAGE##*@}}" ;;
@@ -48,8 +48,8 @@ esac
   write('bin/sleep', '#!/usr/bin/env bash\nexit 0\n');
   write('bin/systemctl', '#!/usr/bin/env bash\n[[ "${FAIL_STAGE:-}" != worker ]] || exit 1\necho active\n');
   const env = { ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, DEPLOY_DIR: dir,
-    RELEASE_SOURCE_SHA: source, FINAL_IMAGE: `ghcr.io/pcugame/pcu-graduationproject-v2-api@${digest}`,
-    RELEASE_RUN_KEY: '123-1', GHCR_TOKEN: 'fixture', GHCR_USERNAME: 'fixture',
+    RELEASE_SOURCE_SHA: source, FINAL_IMAGE: `ghcr.io/pcugame/pcu-graduationproject-v2-api-public@${digest}`,
+    RELEASE_RUN_KEY: '123-1',
     EVENTS: join(dir, 'events'), ATTEMPT: join(dir, 'attempt'), ...overrides };
   const run = stage => spawnSync('bash', [script, stage], { env, encoding: 'utf8' });
   const events = () => existsSync(env.EVENTS) ? readFileSync(env.EVENTS, 'utf8') : '';
@@ -64,20 +64,21 @@ esac
   return { run, release, events, evidence, env };
 }
 
-test('preloaded images need no registry login and still fail closed on artifact mismatch', t => {
-  const local = { PULL_API_IMAGE: 'false', GHCR_TOKEN: '', GHCR_USERNAME: '' };
+test('public and preloaded images need no registry login and still fail closed on artifact mismatch', t => {
+  const local = { PULL_API_IMAGE: 'false' };
   const f = fixture(t, local);
   assert.equal(f.run('preflight').status, 0);
   assert.match(f.events(), /release-artifact-preflight phase2[\s\S]*release-assert phase2/);
   const invalid = fixture(t, { ...local, FAIL_STAGE: 'release-artifact-preflight phase2' });
   assert.notEqual(invalid.run('preflight').status, 0);
   assert.doesNotMatch(invalid.events(), /release-assert|drain/);
-  assert.notEqual(fixture(t, { GHCR_TOKEN: '' }).run('preflight').status, 0);
+  assert.equal(fixture(t).run('preflight').status, 0);
+  assert.equal(fixture(t).run('forward-fix').status, 0);
   assert.equal(fixture(t, local).run('forward-fix').status, 0);
 });
 
 test('pulled phases read the selected controls but keep receipts in the operator data directory', t => {
-  const f = fixture(t, { PULL_API_IMAGE: 'false', GHCR_TOKEN: '', GHCR_USERNAME: '' });
+  const f = fixture(t, { PULL_API_IMAGE: 'false' });
   const controls = f.env.DEPLOY_DIR;
   const host = join(controls, 'operator-data');
   mkdirSync(join(host, 'cutover-state'), { recursive: true });

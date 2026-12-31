@@ -5,15 +5,33 @@ import { runStage } from './pull/apply.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/release-api-cutover.yml', import.meta.url), 'utf8');
 
+test('only the publisher signs into GHCR and only the new package is pushed', () => {
+  const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+  const build = read('.github/workflows/deploy-api.yml');
+  assert.match(build, /docker\/login-action@/);
+  assert.match(build, /pcu-graduationproject-v2-api-public:latest/);
+  assert.doesNotMatch(build, /pcu-graduationproject-v2-api[:@']/);
+  assert.match(build, /persist-credentials: false/);
+  for (const file of ['server/release-orchestrate.sh', 'server/pull/host.mjs', 'server/pull/apply.mjs',
+    'server/deploy/preflight.sh']) {
+    assert.doesNotMatch(read(file), /ghcr\.user|GHCR_(TOKEN|USERNAME)|podman login|--password-stdin/);
+  }
+  const ignored = read('.dockerignore').split(/\r?\n/);
+  for (const pattern of ['**/.env', '**/.env.*', '**/.npmrc', '**/*.pem', '**/*.key', 'apps/api/storage/',
+    'apps/api/backups/', 'server/', 'assets/']) assert.ok(ignored.includes(pattern), pattern);
+  const runner = read('apps/api/Dockerfile').split(' AS runner')[1];
+  assert.doesNotMatch(runner, /COPY .*\/apps\/api\s|COPY .*\/api\/prisma\s|COPY .*seed\.ts/);
+});
+
 test('manual transfer seals only the verified image for the pinned production recipient', () => {
   const transfer = workflow.replaceAll('\r\n', '\n').split('\n  prepare_transfer:\n')[1].split(/\n  [a-z_]+:\n/)[0];
   assert.match(transfer, /inputs.operation == 'prepare-transfer'/);
   assert.match(transfer, /needs.authorize.result == 'success'/);
   assert.match(transfer, /environment: production/);
-  assert.match(transfer, /packages: read/);
+  assert.doesNotMatch(transfer, /packages:|skopeo login|GH_TOKEN|--src-authfile|github.token/);
   assert.match(transfer, /verify-release-source\.mjs/);
   assert.match(transfer, /needs.resolve_image.outputs.image \|\| needs.build_image.outputs.image/);
-  assert.match(transfer, /skopeo copy --all --preserve-digests/);
+  assert.match(transfer, /skopeo copy --all --preserve-digests --src-no-creds/);
   assert.match(transfer, /--recipient-file server\/release-receiver\.asc/);
   assert.match(transfer, /path: \$\{\{ runner.temp \}\}\/api\.oci\.gpg\s+if-no-files-found: error/);
   assert.match(transfer, /retention-days: 1/);

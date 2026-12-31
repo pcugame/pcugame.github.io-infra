@@ -3,7 +3,7 @@
 # Actions run, never from the contents of a downloaded archive.
 set -euo pipefail
 umask 077
-repo=ghcr.io/pcugame/pcu-graduationproject-v2-api
+repo=ghcr.io/pcugame/pcu-graduationproject-v2-api-public
 state="${DEPLOY_DIR:-/srv/graduationproject_v2}/cutover-state"
 [[ $# == 1 && -f "$1" && ! -L "$1" ]] || { echo 'Expected the sealed api.oci.gpg file' >&2; exit 1; }
 [[ "${RELEASE_SOURCE_SHA:-}" =~ ^[0-9a-f]{40}$ ]]

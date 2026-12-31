@@ -30,7 +30,7 @@ class InstalledHelper(unittest.TestCase):
                 expected, installed = root / 'expected', root / 'units'
                 environment = {'PATH':os.environ['PATH'], 'HOME':str(root), 'XDG_CONFIG_HOME':str(root/'config'),
                     'XDG_RUNTIME_DIR':str(root/'run'), 'PYTHONDONTWRITEBYTECODE':'1', 'DEPLOY_DIR':str(root),
-                    'API_IMAGE':'ghcr.io/pcugame/pcu-graduationproject-v2-api@sha256:'+'a'*64}
+                    'API_IMAGE':'ghcr.io/pcugame/pcu-graduationproject-v2-api-public@sha256:'+'a'*64}
                 result = subprocess.run(['bash',str(HERE/'render.sh'),str(expected)],env=environment,capture_output=True,text=True)
                 self.assertEqual(result.returncode,0)
                 shutil.copytree(expected,installed)

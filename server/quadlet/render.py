@@ -28,7 +28,7 @@ def render(output):
     if any('\n' in item or '\r' in item or '\0' in item for item in settings.values()):
         raise ValueError('topology settings must be single-line values')
     image = settings['API_IMAGE']
-    if not re.fullmatch(r'ghcr\.io/pcugame/pcu-graduationproject-v2-api@sha256:[0-9a-f]{64}', image):
+    if not re.fullmatch(r'ghcr\.io/pcugame/pcu-graduationproject-v2-api-public@sha256:[0-9a-f]{64}', image):
         raise ValueError('API_IMAGE must be an immutable digest in the authorized release repository')
     deploy = settings['DEPLOY_DIR']
     common = settings['APP_RUNTIME_ENV_FILE'] or deploy + '/runtime-env/common.env'

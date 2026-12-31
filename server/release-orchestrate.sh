@@ -19,12 +19,11 @@ if [[ "$command" == enable-build-review ]]; then
   [[ "${#deployed[@]}" == 2 && "${deployed[0]}" == "source_sha=$RELEASE_SOURCE_SHA" && "${deployed[1]}" == image=* ]] || exit 1
   FINAL_IMAGE="${deployed[1]#image=}"
 fi
-[[ "${FINAL_IMAGE:-}" =~ ^ghcr\.io/pcugame/pcu-graduationproject-v2-api@sha256:[0-9a-f]{64}$ ]] || { echo 'Invalid immutable release image' >&2; exit 1; }
+[[ "${FINAL_IMAGE:-}" =~ ^ghcr\.io/pcugame/pcu-graduationproject-v2-api-public@sha256:[0-9a-f]{64}$ ]] || { echo 'Invalid immutable release image' >&2; exit 1; }
 export API_IMAGE="$FINAL_IMAGE" MIGRATION_IMAGE="$FINAL_IMAGE"
 export RELEASE_SCHEMA_PHASE=phase2
 
 deploy() { bash "${CONTROL_DIR}/deploy.sh" "$@"; }
-login() { printf '%s' "${GHCR_TOKEN:?}" | podman login ghcr.io -u "${GHCR_USERNAME:?}" --password-stdin; }
 health() {
   # API smoke inside deploy.sh precedes workers. This gate checks the complete runtime.
   for name in gp-api gp-worker-game-validation gp-worker-webgl gp-worker-video gp-worker-image gp-worker-export gp-worker-project-publication; do
@@ -49,7 +48,6 @@ final_smoke() {
 case "$command" in
   preflight)
     # An imported image still has to pass the same digest, source and CLI checks.
-    if [[ "${PULL_API_IMAGE:-true}" != false ]]; then login; fi
     deploy release-artifact-preflight phase2
     deploy release-assert phase2
     node "${CONTROL_DIR}/release-smoke-target.mjs" prepare "$RELEASE_SOURCE_SHA"
@@ -90,7 +88,6 @@ case "$command" in
     health
     ;;
   forward-fix)
-    if [[ "${PULL_API_IMAGE:-true}" != false ]]; then login; fi
     deploy release-artifact-preflight phase2
     node "${CONTROL_DIR}/release-smoke-target.mjs" prepare "$RELEASE_SOURCE_SHA"
     deploy drain

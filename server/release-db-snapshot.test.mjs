@@ -145,7 +145,7 @@ test('removes only its generated rehearsal container and preserves a verified du
   } finally { remove(result); }
 });
 
-const candidate = 'ghcr.io/pcugame/pcu-graduationproject-v2-api@sha256:' + 'a'.repeat(64);
+const candidate = 'ghcr.io/pcugame/pcu-graduationproject-v2-api-public@sha256:' + 'a'.repeat(64);
 test('sends only history to the offline release image and runs its SQL in the disposable restore', () => {
   const result = run({ BUILD_REVIEW_REHEARSAL_IMAGE: candidate });
   try {

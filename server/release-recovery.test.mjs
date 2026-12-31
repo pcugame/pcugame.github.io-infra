@@ -70,7 +70,7 @@ for (const failure of ['status', 'apply-contract']) test(`persisted boundary aft
   writeFileSync(join(f.deployDir, 'deploy.sh'), `#!/usr/bin/env bash\nset -eu\n[[ "$1" == release-migrate ]]\n[[ "$2" != "$FAIL_ACTION" ]]\n`);
   const result = spawnSync('bash', [resolve('server/release-orchestrate.sh'), 'migrate'], {
    encoding: 'utf8', env: { ...process.env, DEPLOY_DIR: f.deployDir, RELEASE_RUN_KEY: runKey,
-    RELEASE_SOURCE_SHA: source, FINAL_IMAGE: `ghcr.io/pcugame/pcu-graduationproject-v2-api@sha256:${'a'.repeat(64)}`, FAIL_ACTION: failure },
+    RELEASE_SOURCE_SHA: source, FINAL_IMAGE: `ghcr.io/pcugame/pcu-graduationproject-v2-api-public@sha256:${'a'.repeat(64)}`, FAIL_ACTION: failure },
   });
   assert.notEqual(result.status, 0);
   const attempted = existsSync(join(f.deployDir, 'cutover-state', `recovery-${runKey}`, 'migration-attempted'));
