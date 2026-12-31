@@ -214,6 +214,8 @@ services:
       garage-init:
         condition: service_completed_successfully
     environment: *api-env
+    volumes:
+      - ./apps/api/prisma/seed.ts:/app/apps/api/prisma/seed.ts:ro
     command: >
       sh -c "npx prisma migrate deploy &&
              SEED_USE_DIST=true npx tsx prisma/seed.ts --integration"

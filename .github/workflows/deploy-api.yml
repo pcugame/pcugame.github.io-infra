@@ -37,6 +37,8 @@ jobs:
       source_sha: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Verify exact merged source
         env:
           GITHUB_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -118,3 +120,22 @@ jobs:
           name: verified-api-release-${{ github.sha }}
           path: release-image.json
           retention-days: 30
+
+      # Keep v1 production requests working until the owner enables anonymous
+      # access and installs the status app. Never copy an old tag or history.
+      - name: Stage this verified build in the separate API package
+        if: ${{ github.event_name == 'push' }}
+        env:
+          RELEASE_IMAGE: ${{ steps.manifest.outputs.image }}
+          TARGET: ghcr.io/pcugame/pcu-graduationproject-v2-api-public
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_IMAGE" =~ ^ghcr\.io/pcugame/pcu-graduationproject-v2-api@sha256:[a-f0-9]{64}$ ]]
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends skopeo
+          fi
+          skopeo copy --all --preserve-digests --digestfile "$RUNNER_TEMP/public-digest" \
+            "docker://$RELEASE_IMAGE" "docker://$TARGET:latest"
+          test "$(cat "$RUNNER_TEMP/public-digest")" = "${RELEASE_IMAGE#*@}"
+          printf 'Staged API image: %s@%s\n' "$TARGET" "${RELEASE_IMAGE#*@}" >> "$GITHUB_STEP_SUMMARY"
