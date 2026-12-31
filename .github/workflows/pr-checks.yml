@@ -15,6 +15,34 @@ jobs:
       integration: ${{ steps.changes.outputs.integration }}
 
     steps:
+      - name: Compare public API and deployment connections from this runner
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/diagnose/hosted-deploy-link-20261231'
+        env:
+          API_BASE: ${{ vars.VITE_API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, socket, ssl, time, http.client, urllib.parse
+          target = urllib.parse.urlsplit(os.environ['API_BASE'])
+          assert target.scheme == 'https' and target.hostname and target.port is None
+          def check_api():
+              conn = http.client.HTTPSConnection(target.hostname, timeout=9)
+              try:
+                  conn.request('GET','/api/health',headers={'User-Agent':'PCU deployment check'})
+                  r=conn.getresponse()
+                  print('API HTTP', r.status, flush=True)
+                  r.read(4096)
+              except OSError as e:print('API',type(e).__name__,flush=True)
+              finally:conn.close()
+          check_api()
+          try:
+              with socket.create_connection((target.hostname,5050),timeout=12) as ssh:
+                  print('SSH TCP accepted',flush=True)
+                  print('SSH greeting received',ssh.recv(4)==b'SSH-',flush=True)
+          except OSError as e:print('SSH transport',type(e).__name__,flush=True)
+          check_api()
+          PY
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
