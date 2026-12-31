@@ -2,7 +2,7 @@
 
 일반 운영 배포는 `Deploy Release`를 `master`에서 수동 실행한다. 정확한 source SHA의 검증된 불변 이미지를 사용하고, Web·API·DB migration을 같은 release에서 처리한다. master push에 따른 이미지 빌드는 운영 적용과 별개이다.
 
-이 브랜치의 release 코드는 Quadlet 전환이 완료된 host와 일반 release의 schema 사전 조건이 충족된 DB를 대상으로 한다. 현재 production의 Quadlet 설치·기동·전환은 미수행 상태이며, 이 코드 정리를 운영 적용 완료로 간주하지 않는다. 신규 서버·빈 DB의 초기 설치 절차는 포함하지 않는다. 특정 migration의 최초 전환과 예외 이력은 [기존 전환 기록](manual-release.md)에 분리한다.
+이 브랜치의 release 코드는 Quadlet 전환이 완료된 host와 일반 release의 schema 사전 조건이 충족된 DB를 대상으로 한다. 신규 서버·빈 DB의 초기 설치 절차는 포함하지 않는다. 특정 migration의 최초 전환과 예외 이력은 [기존 전환 기록](manual-release.md)에 분리한다.
 
 ## Workflow와 실행 경계
 
@@ -106,6 +106,20 @@ Pages 대상과 쓰기 권한을 다시 검사하고, 준비한 `apps/web/dist`�
 
 ## 러너에서 운영 서버로 연결하지 못할 때
 
+### 온라인 백업만 실행
+
+GitHub 작업의 파일 전송 단계에서 연결 시간이 초과되면 서버의 SSH 접속 기록과 작업별 실행 결과를 먼저 확인한다. `Snapshot DB and verify isolated restore`가 생략됐고 다른 배포가 없으면 기존 관리 PC에서 다음 명령으로 백업할 수 있다.
+
+```sh
+node server/operator-snapshot.mjs
+```
+
+[백업 명령](../../server/operator-snapshot.mjs)은 관리 PC의 GitHub CLI와 OpenSSH를 사용한다. 기본 접속 대상은 `gameserver`이며 저장소의 SSH 포트 기본값을 사용한다. 필요하면 `node server/operator-snapshot.mjs <사용자@호스트> <포트>`로 지정한다. 관리 계정에는 기존 SSH 호스트 키 등록과 `gh-deploy` 계정으로 명령을 실행할 권한이 필요하다.
+
+GitHub `master`의 백업 스크립트와 서버에 설치된 사본의 SHA-256이 같아야 한다. 서버에서 운영 작업 잠금을 얻고 점검 정지 상태가 아님을 확인한 뒤 온라인 백업과 격리 복원을 한 번 실행한다. DB 덤프는 서버에만 보관한다. 실행 중 연결이 끊기면 백업 디렉터리의 `receipt.json`을 확인한 뒤 재실행 여부를 결정한다.
+
+### 이미지 전달과 서비스 전환
+
 운영자가 승인된 관리 연결을 쓸 수 있고 기존 실행이 **파일 전송 전**에 끝났다면 `Deploy Release`의 `prepare-transfer`를 선택할 수 있다. 기존 실행에서 서비스 중지나 DB 변경을 시도했다면 먼저 [실패와 복구](#실패와-복구)를 따른다. 새 작업은 동일한 `master` 검사와 `production` 환경을 거쳐 이미지만 준비한다. 서비스와 Pages는 그대로 유지된다.
 
 1. 성공한 실행의 SHA와 이미지 주소를 기록한다. [Skopeo](https://github.com/containers/skopeo/blob/main/docs/skopeo-copy.1.md)로 이미지 목록과 다이제스트를 보존한 뒤 [서버 공개키](../../server/release-receiver.asc)로 암호화한다. `sealed-api-<SHA>-<시도 번호>` 산출물은 하루 보관한다. 실행 번호와 시도 번호를 합친 `<run_id>-<run_attempt>`를 복구 키로 쓴다.
@@ -132,7 +146,7 @@ Pages 대상과 쓰기 권한을 다시 검사하고, 준비한 `apps/web/dist`�
 
 ## Snapshot과 forward-fix
 
-Deploy Release의 `operation` 선택지는 `release`, `snapshot`, `forward-fix`이다. 모두 master 제어 경계를 따르며 운영 작업을 수행하는 `snapshot`·`cutover` job에 `production` environment를 적용한다.
+Deploy Release의 `operation` 선택지는 `release`, `snapshot`, `forward-fix`, `enable-build-review`, `prepare-transfer`다. 모두 `master`에서 실행하며 서버 작업과 암호화된 이미지 전달 준비에는 `production` 환경을 적용한다.
 
 | Operation | 입력과 실행 범위 |
 | --- | --- |
