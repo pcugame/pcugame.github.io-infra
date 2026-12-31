@@ -3,7 +3,7 @@
 import { createPrivateKey } from 'node:crypto';
 import {
   closeSync, constants, fsyncSync, fstatSync, lstatSync, mkdirSync, openSync,
-  readFileSync, renameSync, unlinkSync, writeFileSync,
+  readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -136,6 +136,10 @@ async function main(mode) {
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// systemd starts the CLI through the atomic "current" symlink. Node resolves
+// it for import.meta.url but keeps the supplied path in argv.
+const entry = process.argv[1];
+if (entry && entry !== '-' && (import.meta.url === pathToFileURL(entry).href
+    || import.meta.url === pathToFileURL(realpathSync(entry)).href)) {
   main(process.argv[2]).catch(error => { console.error(error.message); process.exitCode = 1; });
 }
