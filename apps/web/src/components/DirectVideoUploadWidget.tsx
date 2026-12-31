@@ -1,3 +1,4 @@
+import { UppyFileInput } from './common/UppyPicker';
 import { ProgressBar } from './ui';
 import { videoErrorMessage } from '../lib/upload/video-error';
 import { usePreventWindowClose } from './common/usePreventWindowClose';
@@ -453,19 +454,16 @@ function VideoUploadSession({
 			{((!compact && !autoStart) || linear) && (phase === 'idle' || phase === 'error') && (
 				<div className="game-upload__file-input" hidden={linear}>
 					<label className="sr-only" htmlFor={fileInputId}>{label} 파일 선택</label>
-					<input
+					<UppyFileInput
 						id={fileInputId}
-						type="file"
 						multiple
 					accept={accept ?? (kind === 'VIDEO' ? 'video/mp4,video/x-matroska,video/webm,video/x-msvideo,video/x-ms-wmv,.mp4,.mkv,.webm,.avi,.wmv' : undefined)}
-					onChange={(event) => {
-						const selected = Array.from(event.target.files ?? []);
+					onFiles={selected => {
 
 						if (maxFileBytes !== undefined && selected.some((file) => file.size > maxFileBytes || file.size === 0)) {
 							selectFiles([]);
 							setFiles([]);
 							setError(`빈 파일은 업로드할 수 없으며 파일당 최대 ${maxFileBytes / 1024 / 1024} MiB까지 허용됩니다.`);
-							event.target.value = '';
 							return;
 						}
 						const saved = getSaved();
@@ -475,7 +473,6 @@ function VideoUploadSession({
 							setFiles([]);
 							updateCompleted(0);
 							setError(kind === 'VIDEO' ? `동영상은 프로젝트당 최대 5개까지 등록할 수 있습니다. 현재 ${maxFiles}개까지 추가할 수 있습니다.` : `${label}은 현재 ${maxFiles}개까지 추가할 수 있습니다.`);
-							event.target.value = '';
 							return;
 						}
 						selectFiles(selected);

@@ -1,3 +1,4 @@
+import { useConfirmation } from '../../components/ui/useConfirmation';
 import { useState, useRef, useCallback } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { adminImportApi, getApiErrorMessage } from '../../lib/api';
@@ -7,6 +8,7 @@ import { queryKeys } from '../../lib/query';
 type Step = 'select' | 'preview' | 'confirm' | 'done';
 
 export default function AdminImportPage() {
+	const { requestConfirmation, confirmation } = useConfirmation();
 	const qc = useQueryClient();
 	const fileRef = useRef<HTMLInputElement>(null);
 	const [file, setFile] = useState<File | null>(null);
@@ -81,10 +83,12 @@ export default function AdminImportPage() {
 			const names = existingExhibitions
 				.map(e => `  - ${e.title} (기존 ${e.existingProjectCount}개 프로젝트)`)
 				.join('\n');
-			const ok = window.confirm(
-				`다음 전시회는 이미 존재합니다. 기존 전시회에 프로젝트가 추가됩니다.\n\n${names}\n\n계속하시겠습니까?`,
-			);
-			if (!ok) return;
+			requestConfirmation({
+				title: '기존 전시회에 작품을 추가하시겠습니까?',
+				description: `다음 전시회에 프로젝트가 추가됩니다.\n\n${names}`,
+				action: '추가하기', onConfirm: () => executeMutation.mutate(file),
+			});
+			return;
 		}
 
 		executeMutation.mutate(file);
@@ -100,6 +104,7 @@ export default function AdminImportPage() {
 
 	return (
 		<div className="admin-import-page">
+			{confirmation}
 			<div className="admin-page-header">
 				<div className="admin-page-header__text">
 					<span className="admin-page-header__eyebrow">Data Import</span>

@@ -1,3 +1,4 @@
+import { useConfirmation } from '../../components/ui/useConfirmation';
 import { useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -63,6 +64,7 @@ export default function AdminProjectsPage() {
 		},
 	});
 
+	const { requestConfirmation, confirmation } = useConfirmation();
 	const isBusy = bulkStatusMutation.isPending || bulkDeleteMutation.isPending;
 
 	function handleBulkStatus(status: Exclude<ProjectStatus, 'DRAFT'>) {
@@ -72,10 +74,12 @@ export default function AdminProjectsPage() {
 
 	function handleBulkDelete() {
 		if (selection.selectedIds.length === 0) return;
-		if (!window.confirm(
-			`${selection.selectedIds.length}개 작품을 삭제하시겠습니까?\n\nS3 파일은 삭제되지만 NAS 원본은 유지됩니다.`,
-		)) return;
-		bulkDeleteMutation.mutate(selection.selectedIds);
+		requestConfirmation({
+			title: `${selection.selectedIds.length}개 작품을 삭제하시겠습니까?`,
+			description: 'S3 파일은 삭제되지만 NAS 원본은 유지됩니다.',
+			action: '선택 작품 삭제', destructive: true,
+			onConfirm: () => bulkDeleteMutation.mutate(selection.selectedIds),
+		});
 	}
 
 	if (isLoading) return <LoadingSpinner />;
@@ -83,6 +87,7 @@ export default function AdminProjectsPage() {
 
 	return (
 		<div className="admin-projects-page">
+			{confirmation}
 			<div className="admin-page-header">
 				<div className="admin-page-header__text">
 					<span className="admin-page-header__eyebrow">Project Management</span>

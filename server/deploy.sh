@@ -20,6 +20,7 @@ case "${1:-up}" in
   down)    do_down ;;
   drain)   do_drain ;;
   backup)  do_backup "${2:-manual}" ;;
+  enable-build-review) do_enable_build_review ;;
   release-migrate) shift; do_release_migration "$@" ;;
   release-assert) do_release_assert "${2:-}" ;;
   inventory) do_inventory_snapshot "${2:-}" ;;
@@ -32,7 +33,7 @@ case "${1:-up}" in
   logs)    do_logs "${2:-api}" ;;
   status)  do_status ;;
   *)
-    echo "Usage: $0 {up|down|drain|backup [label]|release-migrate [status|apply-contract]|release-assert phase2|inventory [/release-state/file]|capacity-preflight|boundary-preflight|release-artifact-preflight phase2|verify-final-web <git-sha>|restart|logs [api|pg|game|webgl|video|image|export]|status}"
+    echo "Usage: $0 {up|down|drain|enable-build-review|backup [label]|release-migrate [status|apply-contract]|release-assert phase2|inventory [/release-state/file]|capacity-preflight|boundary-preflight|release-artifact-preflight phase2|verify-final-web <git-sha>|restart|logs [api|pg|game|webgl|video|image|export]|status}"
     exit 1
     ;;
 esac

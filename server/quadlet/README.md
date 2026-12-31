@@ -101,6 +101,10 @@ defaults. An empty value is written as `KEY=`.
 | `S3_FORCE_PATH_STYLE` | `true` |
 | `WEBGL_EXTERNAL_CONNECTIONS_ENABLED`, `WEBGL_PLAY_ENABLED` | `false` |
 
+The optional `BUILD_PACKAGE_REVIEW_ENABLED` flag defaults to `false`.
+After a successful release, the separate `enable-build-review` operation
+updates only this key in `common.env` and restarts workers before the API.
+
 `VIDEO_PLAYBACK_RENDITIONS_ENABLED` is optional in `common.env` and defaults to
 `false` in the application. Enable it only after the playback migrations and
 API/video-worker replacement described in [video playback rollout](../../docs/operations/video-playbacks.md).

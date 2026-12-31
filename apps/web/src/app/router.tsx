@@ -18,6 +18,7 @@ const ProjectDetailPage = lazy(() => import('../pages/ProjectDetailPage'));
 const ProjectPlayPage = lazy(() => import('../pages/ProjectPlayPage'));
 const LoginPage = lazy(() => import('../pages/LoginPage'));
 const MePage = lazy(() => import('../pages/MePage'));
+const AdminBuildReviewsPage = lazy(() => import('../pages/admin/AdminBuildReviewsPage'));
 const WebglNetworkPage = lazy(() => import('../pages/WebglNetworkPage'));
 const MyProjectsPage = lazy(() => import('../pages/MyProjectsPage'));
 const UserProjectSubmitPage = lazy(() => import('../pages/UserProjectSubmitPage'));
@@ -156,6 +157,7 @@ export const routes: RouteObject[] = [
           children: [
             { path: 'votes', element: (<RequireRole allowed={['OPERATOR', 'ADMIN']}><Lazy><AdminVotesPage /></Lazy></RequireRole>) },
             { path: 'projects/new/studio', element: (<RequireRole allowed={['OPERATOR', 'ADMIN']}><Lazy><AdminProjectSubmissionStudioPage /></Lazy></RequireRole>) },
+            { path: 'build-reviews', element: (<RequireRole allowed={['OPERATOR', 'ADMIN']}><Lazy><AdminBuildReviewsPage /></Lazy></RequireRole>) },
             { path: 'webgl-network', element: (<RequireRole allowed={['OPERATOR', 'ADMIN']}><Lazy><WebglNetworkPage admin /></Lazy></RequireRole>) },
             { path: 'projects/:id/network', element: (<RequireRole allowed={['OPERATOR', 'ADMIN']}><Lazy><WebglNetworkPage admin projectAdmin /></Lazy></RequireRole>) },
             {

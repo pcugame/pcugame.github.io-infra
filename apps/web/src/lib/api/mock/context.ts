@@ -32,7 +32,7 @@ export type MockProject = AdminProjectDetail & {
   participantUserIds?: number[]; isChangeRequestDraft?: boolean; version: number; webglNetworkPolicyVersion: number;
 };
 export type MockFault = { status: number; code: string; message: string; path?: string; method?: string; retryAfter?: string };
-export type MockControls = { delayMs: number; fault: MockFault | null; worker: 'auto' | 'paused' | 'fail' };
+export type MockControls = { delayMs: number; fault: MockFault | null; worker: 'auto' | 'paused' | 'fail'; reviewBuilds?: boolean };
 export type MockBannedIp = { id:number; ip:string; reason:string; createdAt:string; source:'AUTO'|'MANUAL'|'LEGACY'; active:boolean; disabledAt:string|null };
 export type MockState = {
   awards?: Record<number, AwardState>;

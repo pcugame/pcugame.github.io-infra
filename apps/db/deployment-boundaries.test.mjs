@@ -242,14 +242,14 @@ assert.deepEqual(protectedPolicy.config.CORSRules, [
 	{
 		AllowedMethods: ['PUT', 'HEAD'],
 		AllowedHeaders: ['content-type', 'x-amz-content-sha256', 'x-amz-date', 'x-amz-security-token', 'x-amz-user-agent', 'x-amz-checksum-crc32', 'x-amz-checksum-crc32c', 'x-amz-checksum-sha1', 'x-amz-checksum-sha256'],
-		ExposeHeaders: ['ETag'],
+		ExposeHeaders: ['ETag', 'Retry-After'],
 		MaxAgeSeconds: 300,
 		AllowedOrigins: ['https://example.test'],
 	},
 	{
 		AllowedMethods: ['PUT', 'HEAD'],
 		AllowedHeaders: ['content-type', 'x-amz-content-sha256', 'x-amz-date', 'x-amz-security-token', 'x-amz-user-agent', 'x-amz-checksum-crc32', 'x-amz-checksum-crc32c', 'x-amz-checksum-sha1', 'x-amz-checksum-sha256'],
-		ExposeHeaders: ['ETag'],
+		ExposeHeaders: ['ETag', 'Retry-After'],
 		MaxAgeSeconds: 300,
 		AllowedOrigins: ['https://admin.example.test'],
 	},

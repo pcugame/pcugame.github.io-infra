@@ -6,6 +6,8 @@ export { TextField, SelectField, TextareaField, CheckboxField } from './Fields';
 export type { TextFieldProps, SelectFieldProps, TextareaFieldProps, CheckboxFieldProps } from './Fields';
 export { SelectControl } from './SelectControl';
 export { DialogFrame, DialogHeader, DialogBody, DialogFooter } from './DialogFrame';
+export { Title as DialogTitle, Description as DialogDescription } from '@radix-ui/react-dialog';
+export { ConfirmationDialog } from './ConfirmationDialog';
 export type { DialogFrameProps } from './DialogFrame';
 export { ProgressBar } from './ProgressBar';
 export type { ProgressBarProps } from './ProgressBar';

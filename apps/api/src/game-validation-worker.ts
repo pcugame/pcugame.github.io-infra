@@ -1,3 +1,4 @@
+import { createBuildReviewRepository } from './modules/build-review/repository.js';
 import { pathToFileURL } from 'node:url';
 import { createPrismaClientForDatabase } from './lib/prisma-client.js';
 import { createS3Client } from './lib/s3.js';
@@ -23,7 +24,8 @@ export async function runGameValidationWorker(): Promise<void> {
 	process.once('SIGINT', stop);
 	try {
 		const graph = createAssetUploadValidationGraph({
-			repository: createAssetUploadRepository(prisma), storage,
+			reviews: config.BUILD_PACKAGE_REVIEW_ENABLED ? createBuildReviewRepository(prisma) : undefined,
+			repository: createAssetUploadRepository(prisma, { buildPackageReviewEnabled: config.BUILD_PACKAGE_REVIEW_ENABLED }), storage,
 			ids: createCryptoIdGenerator(), tempRoot: config.DIRECT_UPLOAD_WORKER_TEMP_ROOT,
 			tempDiskBudgetBytes: capacity.tempBudgetBytes,
 			logger, wakeDeletionWorker: () => undefined,

@@ -25,7 +25,7 @@ export function projectRequiredAssets(project: RequiredAssetsSource, publicBucke
 	const readyRepresentation = (asset: { representations?: Representation[] }, role: string) =>
 		asset.representations?.some((rep) => rep.role === role && rep.state === 'READY') ?? false;
 	const activeKinds = new Set(project.assetUploads?.filter((upload) =>
-		['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING'].includes(upload.state),
+		['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING', 'AWAITING_REVIEW'].includes(upload.state),
 	).map((upload) => upload.kind));
 	const latestUploads = new Map<string, string>();
 	for (const upload of project.assetUploads ?? []) {

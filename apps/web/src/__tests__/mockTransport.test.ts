@@ -28,7 +28,7 @@ describe('mock HTTP response boundary', () => {
   it.each([
     '/api/me/projects/submit', '/api/admin/projects/submit', '/api/me/projects/1/change-requests',
     '/api/me/projects/1/webgl-network-requests', '/api/admin/projects/1/members', '/api/admin/banned-ips',
-    '/api/admin/projects/1/direct-game-upload-sessions',
+    '/api/admin/direct-asset-upload-sessions',
   ])('matches HTTP Created for POST %s', async path => {
     route.mockReturnValue({id:1});
     expect((await mockFetch(path,{method:'POST',body:{}})).status).toBe(201);
@@ -69,7 +69,11 @@ describe('mock HTTP response boundary', () => {
   it('runs the real upload-control 429 retry and preserves request headers', async () => {
     vi.stubGlobal('window', { setTimeout, clearTimeout });
     await setMockControls({ fault: { status: 429, code: 'RATE_LIMITED', message: 'Retry', retryAfter: '0' } });
-    route.mockReturnValue({ sessionId: 'ready', state: 'READY' });
+    route.mockReturnValue({
+      sessionId: 'ready', state: 'READY', generation: 1, kind: 'GAME', owner: { type: 'PROJECT', id: 1 },
+      originalName: 'game.zip', totalBytes: 5, partSizeBytes: 1024, totalParts: 1, parts: [],
+      expiresAt: '2030-01-01T00:00:00Z', sourceIdentityAlgorithm: 'SHA256_BLOCK_MANIFEST_V1', sourceIdentity: 'a'.repeat(64),
+    });
     await expect(getDirectAssetUploadStatus('ready')).resolves.toMatchObject({ state: 'READY' });
     expect(route).toHaveBeenCalledTimes(1); expect(getMockState()!.controls.fault).toBeNull();
   });
@@ -78,14 +82,14 @@ describe('mock HTTP response boundary', () => {
     await setMockControls({ fault: { status: 503, code: 'UNAVAILABLE', message: 'Retry part', method: 'PUT' } });
     let capabilities = 0;
     route.mockImplementation((_ctx: MockContext, path: string, method: string, opts: MockRequestOptions) => {
-      if (path.endsWith('/direct-game-upload-sessions')) {
+      if (path.endsWith('/direct-asset-upload-sessions')) {
         const input = JSON.parse(opts.body as string);
         return { clientUploadId: input.clientUploadId, kind: 'GAME', state: 'UPLOADING', sourceIdentityBlockSizeBytes: 1048576, sessionId: 'parts', owner: { type: 'PROJECT', id: 1 }, generation: 1, partSizeBytes: 1024,
           totalParts: 1, expiresAt: new Date(Date.now() + 60000).toISOString(), sourceIdentityAlgorithm: input.sourceIdentityAlgorithm, sourceIdentity: input.sourceIdentity };
       }
       if (path.endsWith('/part-urls')) {
         capabilities += 1;
-        return { generation: 1, parts: [{ partNumber: 1, url: 'https://mock-storage.local/part', requiredHeaders: { 'x-capability': String(capabilities) } }] };
+        return { generation: 1, expiresAt: '2030-01-01T00:00:00Z', parts: [{ partNumber: 1, url: 'https://mock-storage.local/part', requiredHeaders: { 'x-capability': String(capabilities) } }] };
       }
       if (method === 'PUT') {
         expect(new Headers(opts.headers).get('x-capability')).toBe('2');
@@ -94,11 +98,11 @@ describe('mock HTTP response boundary', () => {
       }
       if (path.endsWith('/complete')) {
         expect(JSON.parse(opts.body as string).parts[0].etag).toBe('"part-etag"');
-        return { state: 'VERIFYING', sessionId: 'parts' };
+        return { status: 'VERIFYING', sessionId: 'parts', generation: 1, sizeBytes: 5 };
       }
       return UNHANDLED;
     });
-    await expect(uploadDirectAssetFile(1, new File(['bytes'], 'game.zip'), 'GAME')).resolves.toMatchObject({ state: 'VERIFYING' });
+    await expect(uploadDirectAssetFile(1, new File(['bytes'], 'game.zip'), 'GAME')).resolves.toMatchObject({ status: 'VERIFYING' });
     expect(capabilities).toBe(2);
   });
   it('leaves read-only revision and notifications unchanged across repeated reads', async () => {

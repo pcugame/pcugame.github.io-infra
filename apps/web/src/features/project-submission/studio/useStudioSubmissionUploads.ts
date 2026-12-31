@@ -15,12 +15,17 @@ export function useStudioSubmissionUploads(files: SubmissionFilesState, submissi
  const items = submission?.submissionItems;
  const savedNames = submission?.createdSubmission?.fileNames;
  const finalize = submission?.finalizeIfReady;
+ const onUploadChange = submission?.onUploadChange;
  const owner = useMemo(() => {
   return createUploadOwner(String(user?.id ?? 'current-user'), submissionMode(user?.role), projectId);
 
  }, [projectId, user?.id, user?.role]);
  const rows = useSyncExternalStore(owner.subscribe, owner.getSnapshot);
  useEffect(() => { const off = owner.all.map(queue => queue.attach()); return () => off.forEach(stop => stop()); }, [owner]);
+ useEffect(() => {
+  for (const queue of owner.all) queue.setOnChange(onUploadChange);
+  return () => { for (const queue of owner.all) queue.setOnChange(); };
+ }, [owner, onUploadChange]);
  const complete = useCallback(() => { if (projectId != null) void finalize?.(projectId); }, [projectId, finalize]);
  useEffect(() => { owner.all.forEach(queue => queue.setOnReady(complete)); return () => owner.all.forEach(queue => queue.setOnReady(undefined)); }, [owner, complete]);
  const missing = items?.filter(item => item.sessionId && !savedNames?.[item.slot]) ?? [];

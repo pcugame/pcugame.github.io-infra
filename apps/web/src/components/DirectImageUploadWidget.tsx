@@ -1,3 +1,4 @@
+import { UppyFileInput } from './common/UppyPicker';
 import { ProgressBar } from './ui';
 import { usePreventWindowClose } from './common/usePreventWindowClose';
 import { LinearUploadContext } from '../lib/upload/linearPresentation';
@@ -441,8 +442,7 @@ function ImageUploadSession({
 			{canSelect && (
 				<div className="game-upload__file-input" hidden={linear}>
 					<label className="sr-only" htmlFor={fileInputId}>{title} 파일 선택</label>
-					<input id={fileInputId} type="file" multiple={kind === 'IMAGE'} accept={owner.type === 'EXHIBITION' && kind === 'IMAGE' ? 'image/png,image/webp,image/jpeg' : 'image/*,application/pdf,.pdf'} onChange={(event) => {
-						const selected = Array.from(event.target.files ?? []);
+					<UppyFileInput id={fileInputId} multiple={kind === 'IMAGE'} accept={owner.type === 'EXHIBITION' && kind === 'IMAGE' ? 'image/png,image/webp,image/jpeg' : 'image/*,application/pdf,.pdf'} onFiles={selected => {
 						selectFiles(selected);
 						setFiles(selected);
 						completionReported.current = false;

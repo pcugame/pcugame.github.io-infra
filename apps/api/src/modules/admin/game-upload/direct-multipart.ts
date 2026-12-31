@@ -1,6 +1,6 @@
 import type {
-	DirectGameUploadCompleteRequest,
-	DirectGameUploadPart,
+	DirectAssetUploadCompleteRequest,
+	DirectAssetUploadPart,
 } from '@pcu/contracts';
 import { AppError, badRequest, conflict } from '../../../shared/errors.js';
 
@@ -17,7 +17,7 @@ export function normalizeMultipartEtag(etag: string): string {
 	return etag.trim().replace(/^"|"$/g, '');
 }
 
-function assertPart(part: DirectGameUploadPart, totalParts: number): void {
+function assertPart(part: DirectAssetUploadPart, totalParts: number): void {
 	if (!Number.isSafeInteger(part.partNumber) || part.partNumber < 1 || part.partNumber > totalParts) {
 		throw badRequest(`Part number must be between 1 and ${totalParts}`);
 	}
@@ -25,7 +25,7 @@ function assertPart(part: DirectGameUploadPart, totalParts: number): void {
 	if (!Number.isSafeInteger(part.sizeBytes) || part.sizeBytes <= 0) throw badRequest(`Part ${part.partNumber} has an invalid size`);
 }
 
-function sortedUnique(parts: DirectGameUploadPart[]): DirectGameUploadPart[] {
+function sortedUnique(parts: DirectAssetUploadPart[]): DirectAssetUploadPart[] {
 	const sorted = [...parts].sort((a, b) => a.partNumber - b.partNumber);
 	for (let index = 1; index < sorted.length; index += 1) {
 		if (sorted[index]?.partNumber === sorted[index - 1]?.partNumber) {
@@ -43,9 +43,9 @@ function expectedPartSize(partNumber: number, totalBytes: bigint, partSizeBytes:
 
 /** Validate the client manifest's shape only; ListParts remains authoritative. */
 export function validateSubmittedCompletionParts(
-	request: DirectGameUploadCompleteRequest,
+	request: DirectAssetUploadCompleteRequest,
 	totalParts: number,
-): DirectGameUploadPart[] {
+): DirectAssetUploadPart[] {
 	if (request.parts.length !== totalParts) throw badRequest(`Expected ${totalParts} completed parts, got ${request.parts.length}`);
 	for (const part of request.parts) assertPart(part, totalParts);
 	const parts = sortedUnique(request.parts);
@@ -60,11 +60,11 @@ export function validateSubmittedCompletionParts(
  * completion authority: it must exactly match this result.
  */
 export function validateStoredMultipartParts(input: {
-	parts: DirectGameUploadPart[];
+	parts: DirectAssetUploadPart[];
 	totalBytes: bigint;
 	partSizeBytes: number;
 	totalParts: number;
-}): DirectGameUploadPart[] {
+}): DirectAssetUploadPart[] {
 	for (const part of input.parts) assertPart(part, input.totalParts);
 	const parts = sortedUnique(input.parts);
 	if (parts.length !== input.totalParts) throw conflict(`Garage contains ${parts.length} of ${input.totalParts} required parts`);
@@ -76,8 +76,8 @@ export function validateStoredMultipartParts(input: {
 }
 
 export function assertCompletionManifestMatchesGarage(
-	submitted: DirectGameUploadPart[],
-	stored: DirectGameUploadPart[],
+	submitted: DirectAssetUploadPart[],
+	stored: DirectAssetUploadPart[],
 ): void {
 	if (submitted.length !== stored.length) throw conflict('Submitted multipart manifest does not match Garage ListParts');
 	for (let index = 0; index < submitted.length; index += 1) {

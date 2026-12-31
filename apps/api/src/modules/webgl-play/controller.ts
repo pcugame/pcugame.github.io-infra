@@ -32,9 +32,12 @@ export function createWebglPlayController(
       async (request, reply) => {
         for (const [key, value] of Object.entries(playShellHeaders(config)))
           reply.header(key, value);
+        const generalWeb = config.BUILD_PACKAGE_REVIEW_ENABLED && await service.isGeneralWeb(
+          request.params.projectId, request.cookies[config.SESSION_COOKIE_NAME],
+        );
         return reply
           .type("text/html; charset=utf-8")
-          .send(renderPlayShell(config, request.params.projectId));
+          .send(renderPlayShell({ ...config, generalWeb }, request.params.projectId));
       },
     );
     app.post<{ Body: { projectId: number; diagnostics?: boolean } }>(

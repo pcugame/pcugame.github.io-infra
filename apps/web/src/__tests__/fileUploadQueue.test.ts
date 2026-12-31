@@ -184,3 +184,104 @@ it('rolls back a partial legacy copy so storage failure cannot lose its cancella
  expect(sessionStorage.getItem(`${legacyKey}:cancellation`)).toBeTruthy();
  expect(sessionStorage.getItem('pcu.file-upload:3:PROJECT:7:IMAGE:one')).toBeNull();
 });
+
+it('restores a review, sends the following file and accepts only a later READY for the original session', async () => {
+ const { saved, result } = await seed(new File(['game'], 'game.zip'), 'build', 'AWAITING_REVIEW');
+ saved.kind = result.kind = 'WEBGL';
+ const key = 'pcu.file-upload:3:PROJECT:7:WEBGL:game';
+ sessionStorage.setItem(key, JSON.stringify({ session: saved, originalName: 'game.zip', totalBytes: 4 }));
+ status.mockResolvedValue(result);
+ const verdict = deferred<typeof result>();
+ const wait = vi.mocked(api.waitForDirectAssetReady).mockReturnValue(verdict.promise);
+ const queue = make([{ id: 'game', name: 'game.zip', owner, kind: 'WEBGL' }, spec('next')]);
+ const complete = vi.fn();
+ queue.setOnReady(complete);
+ await queue.start();
+ expect(queue.getSnapshot().map(row => row.phase)).toEqual(['review', 'ready']);
+ expect(upload.mock.calls.map(call => call[1].name)).toEqual(['next.png']);
+ expect(complete.mock.calls).toEqual([['next']]);
+ expect(sessionStorage.getItem(key)).not.toBeNull();
+ await queue.start(['game']);
+ expect(wait).toHaveBeenCalledOnce();
+ wait.mock.calls[0]![1]!.onStatus!({ ...result, state: 'VERIFYING' });
+ expect(queue.getSnapshot()[0]!.phase).toBe('verifying');
+ verdict.resolve({ ...result, state: 'READY' });
+ await vi.waitFor(() => expect(queue.getSnapshot()[0]!.phase).toBe('ready'));
+ expect(sessionStorage.getItem(key)).toBeNull();
+ expect(complete.mock.calls).toEqual([['next'], ['game']]);
+});
+
+it('releases the transfer slot on a live review event and fences stale completion after cancellation', async () => {
+ const file = new File(['game'], 'game.zip');
+ const { saved, result } = await seed(file, 'reviewed', 'AWAITING_REVIEW');
+ saved.kind = result.kind = 'GAME';
+ upload.mockImplementationOnce(async (_owner, _file, _kind, _progress, options) => {
+  options?.onSession?.(saved);
+  return { ...ready('reviewed'), status: 'VERIFYING' };
+ });
+ const verdict = deferred<typeof result>();
+ vi.mocked(api.waitForDirectAssetReady).mockImplementationOnce(async (_, options) => {
+  options?.onStatus?.(result);
+  return verdict.promise;
+ });
+ const queue = make([{ id: 'game', name: 'game.zip', file, owner, kind: 'GAME' }, spec('image')]);
+ const complete = vi.fn();
+ queue.setOnReady(complete);
+ await queue.start();
+ expect(queue.getSnapshot().map(row => row.phase)).toEqual(['review', 'ready']);
+ await queue.cancel('game');
+ expect(cancel).toHaveBeenCalledWith('reviewed');
+ verdict.resolve({ ...result, state: 'READY' });
+ await verdict.promise;
+ expect(queue.getSnapshot()[0]!.phase).toBe('cancelled');
+ expect(complete.mock.calls).toEqual([['image']]);
+});
+
+it('shows the rejection reason on recovery without reuploading the rejected archive', async () => {
+ const file = new File(['game'], 'game.zip');
+ const { saved, result } = await seed(file, 'rejected', 'REJECTED');
+ saved.kind = result.kind = 'GAME';
+ sessionStorage.setItem('pcu.file-upload:3:PROJECT:7:GAME:game', JSON.stringify({ session: saved }));
+ status.mockResolvedValue({ ...result, review: { id: crypto.randomUUID(), decision: 'REJECTED', reason: '실행 파일을 확인하세요.' } });
+ const queue = make([{ id: 'game', name: 'game.zip', file, owner, kind: 'GAME' }]);
+ await queue.start();
+ expect(queue.getSnapshot()[0]).toMatchObject({ phase: 'failed', error: expect.stringContaining('실행 파일을 확인하세요.') });
+ expect(upload).not.toHaveBeenCalled();
+});
+
+it('allows an explicit replacement only after refreshing the rejected generation', async () => {
+ const original = new File(['old'], 'old.zip');
+ const { saved, result } = await seed(original, 'review-terminal', 'AWAITING_REVIEW');
+ saved.kind = result.kind = 'GAME';
+ const key = 'pcu.file-upload:3:PROJECT:7:GAME:game';
+ sessionStorage.setItem(key, JSON.stringify({ session: saved, originalName: original.name, totalBytes: original.size }));
+ const rejected = { ...result, state: 'REJECTED' as const,
+  review: { id: crypto.randomUUID(), decision: 'REJECTED' as const, reason: '파일 누락' } };
+ status.mockResolvedValue(result);
+ const verdict = deferred<typeof result>();
+ const wait = vi.mocked(api.waitForDirectAssetReady).mockReturnValue(verdict.promise);
+ const queue = make([{ id: 'game', name: original.name, owner, kind: 'GAME', file: original }]);
+ await queue.start();
+ wait.mock.calls[0]![1]!.onStatus!(rejected);
+ verdict.reject(new Error('파일 누락'));
+ await vi.waitFor(() => expect(queue.getSnapshot()[0]).toMatchObject({ phase: 'failed', needsReplacement: true }));
+ await queue.start(['game']);
+ queue.retry('game');
+ expect(upload).not.toHaveBeenCalled();
+ const replacement = new File(['updated'], 'fixed.zip');
+ status.mockResolvedValue({ ...rejected, generation: 2 });
+ await queue.select('game', replacement);
+ expect(upload).not.toHaveBeenCalled();
+ expect(sessionStorage.getItem(key)).not.toBeNull();
+ status.mockResolvedValue(rejected);
+ upload.mockImplementationOnce(async (_owner, file, kind, _progress, options) => {
+  const saved = { ...await session(file, 'replacement'), kind };
+  options?.onSession?.(saved);
+  return ready(saved.sessionId);
+ });
+ await queue.select('game', replacement);
+ await vi.waitFor(() => expect(queue.getSnapshot()[0]).toMatchObject({ phase: 'ready', name: 'fixed.zip', size: 7 }));
+ expect(upload).toHaveBeenCalledOnce();
+ expect(upload.mock.calls[0]?.[1]).toBe(replacement);
+ expect(sessionStorage.getItem(key)).toBeNull();
+});

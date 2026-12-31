@@ -77,6 +77,6 @@ it('shows failed conversion retry inline and keeps successful regeneration in th
  cleanup();
  mount(false, 'READY', { material: true });
  expect(screen.queryByRole('button', { name: /영상 변환 다시 시도/ })).toBeNull();
- fireEvent.click(screen.getByRole('button', { name: 'QuickService.mp4 더보기' }));
+ fireEvent.keyDown(screen.getByRole('button', { name: 'QuickService.mp4 더보기' }), { key: 'Enter' });
  expect(screen.getByRole('menuitem', { name: '영상 다시 변환' })).toBeTruthy();
 });

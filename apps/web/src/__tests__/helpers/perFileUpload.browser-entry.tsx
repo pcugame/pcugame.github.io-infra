@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { FileUploadQueue } from '../../lib/upload/fileUploadQueue';
 import { FileUploadRows } from '../../components/common/FileUploadRows';
 import { ProjectUploadDialog } from '../../components/common/ProjectUploadDialog';
-import { putUploadPart } from '../../lib/api/upload-part-transport';
+import { uploadDirectAssetFile } from '../../lib/api/game-upload';
+import { uploadPartBatch } from '../../lib/api/upload-part-transport';
 import '../../styles/index.css';
 const events: { id: string; loaded: number; percent: number }[] = [];
 export function Harness() {
@@ -16,7 +17,7 @@ export function Harness() {
    return { id, owner: { type: 'PROJECT' as const, id: 7 }, kind: 'IMAGE' as const, file, name: file.name, size: file.size };
   }));
   const unsubscribe = queue.subscribe(() => { for (const row of queue.getSnapshot()) if (row.progress) events.push({ id: row.id, loaded: row.progress.uploadedBytes, percent: row.progress.percent }); });
-  Object.assign(window, { uploadProbe: { queue, events, putUploadPart } });
+  Object.assign(window, { uploadProbe: { queue, events, uploadPartBatch, uploadDirectAssetFile } });
   return () => { unsubscribe(); detach(); };
  }, [queue]);
  return <ProjectUploadDialog open busy title="파일 업로드" description="브라우저 전송 검증" total={3} completed={rows.filter(row => row.phase === 'ready').length}

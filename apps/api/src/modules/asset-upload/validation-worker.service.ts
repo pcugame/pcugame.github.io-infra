@@ -1,3 +1,7 @@
+import type { UnrealInspector } from '../build-package/unreal.js';
+import { inspectBuildPackage, isBuildContainer } from '../build-package/inspect.js';
+import { BuildReviewRequired } from '../build-package/types.js';
+import type { BuildReviewWorkerPort } from '../build-review/ports.js';
 import type { Readable } from 'node:stream';
 import { ZipValidationError } from '../../shared/archive-errors.js';
 import { ProjectUploadPolicyRejectedError } from '../admin/project-access.service.js';
@@ -21,6 +25,8 @@ const VALIDATION_LEASE_MS = 120_000;
 
 /** Dedicated worker use-case; no Fastify imports or response stream capability. */
 export function createGameUploadValidationWorker(deps: {
+	reviews?: BuildReviewWorkerPort;
+	unrealInspector?: UnrealInspector;
 	repository: AssetUploadRepository;
 	storage: AssetUploadValidationStorage;
 	ids: { next(): string };
@@ -30,7 +36,7 @@ export function createGameUploadValidationWorker(deps: {
 	wakeDeletionWorker(): void;
 }) {
 	return {
-		async runPass(signal?: AbortSignal): Promise<{ claimed: number; ready: number; rejected: number; retried: number }> {
+		async runPass(signal?: AbortSignal): Promise<{ claimed: number; ready: number; rejected: number; retried: number; awaitingReview?: number }> {
 			if (signal?.aborted) return { claimed: 0, ready: 0, rejected: 0, retried: 0 };
 			const token = deps.ids.next();
 			const sessions = [
@@ -39,6 +45,7 @@ export function createGameUploadValidationWorker(deps: {
 				...await deps.repository.claimVerifying('ATTACHMENT', 2, token, VALIDATION_LEASE_MS),
 			];
 			let ready = 0;
+			let awaitingReview = 0;
 			let rejected = 0;
 			let retried = 0;
 			for (const session of sessions) {
@@ -69,6 +76,18 @@ export function createGameUploadValidationWorker(deps: {
 						source: source.body,
 						tempRoot: deps.tempRoot,
 						physicalByteLimit: deps.tempDiskBudgetBytes,
+						zipPolicy: deps.reviews ? { buildPackage: true, allowNestedArchivePath: isBuildContainer } : undefined,
+						inspect: deps.reviews ? async (archivePath, summary) => {
+							const inspection = await inspectBuildPackage({
+								archivePath, summary, signal: claim.signal,
+								unrealInspector: deps.unrealInspector, tempByteLimit: deps.tempDiskBudgetBytes,
+							});
+							if (inspection.outcome === 'REJECT') throw new ZipValidationError(inspection.reasons.join('; '));
+							if (inspection.outcome === 'REVIEW') {
+								const approval = await deps.reviews?.approval(session.id, session.generation, session.sourceIdentity);
+								if (!approval) throw new BuildReviewRequired(inspection);
+							}
+						} : undefined,
 						signal: claim.signal,
 					});
 					await claim.assertOwned();
@@ -79,6 +98,21 @@ export function createGameUploadValidationWorker(deps: {
 				} catch (error) {
 					if (claim.isLost() || claim.signal.aborted || isWorkerOperationAborted(error)) {
 						retried++;
+						continue;
+					}
+					if (error instanceof BuildReviewRequired && deps.reviews) {
+						try {
+							await claim.assertOwned();
+							const held = await deps.reviews.awaitReview({
+								sessionId: session.id, generation: session.generation, sourceIdentity: session.sourceIdentity,
+								token, inspection: error.inspection,
+							});
+							if (held) awaitingReview++;
+							else retried++;
+						} catch (reviewError) {
+							deps.logger.error({ error: reviewError, sessionId: session.id }, 'Could not queue build review');
+							retried++;
+						}
 						continue;
 					}
 					// Only explicit content/policy failures authorize source cleanup.
@@ -103,7 +137,7 @@ export function createGameUploadValidationWorker(deps: {
 					if (sourceBody && !sourceBody.destroyed) sourceBody.destroy();
 				}
 			}
-			return { claimed: sessions.length, ready, rejected, retried };
+			return { claimed: sessions.length, ready, rejected, retried, ...(awaitingReview ? { awaitingReview } : {}) };
 		},
 	};
 }

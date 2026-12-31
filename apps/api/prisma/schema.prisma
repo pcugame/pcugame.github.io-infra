@@ -126,6 +126,7 @@ enum AssetUploadKind {
 }
 
 enum AssetUploadSessionState {
+  AWAITING_REVIEW
   ALLOCATING
   UPLOADING
   COMPLETING
@@ -501,6 +502,7 @@ model AssetUploadSession {
   reservedWebglDeployment WebglDeployment?       @relation("AssetUploadReservedWebglDeployment", fields: [reservedWebglDeploymentId], references: [id], onDelete: SetNull)
   submissionItem          ProjectSubmissionItem? @relation("ProjectSubmissionItemUpload", fields: [submissionItemId], references: [id], onDelete: SetNull)
   abortTasks              MultipartAbortTask[]   @relation("AssetUploadAbortTasks")
+  buildReviews            BuildReview[]
 
   // Partial unique index `asset_upload_sessions_active_project_kind_key` keeps
   // non-VIDEO project uploads single-active. VIDEO sessions reserve one of five
@@ -859,6 +861,7 @@ model ReleaseContractExceptionReceipt {
 
 /// Short-lived delivery capability. Anonymous deployments have no session.
 model FileAccessToken {
+  reviewId String? @map("review_id")
   id String @id
   sessionId String? @map("session_id")
   bucket String
@@ -1197,4 +1200,24 @@ model ProjectAward {
   @@id([projectId, awardId])
   @@index([awardId, exhibitionId])
   @@map("project_awards")
+}
+
+model BuildReview {
+  id String @id @default(uuid())
+  sessionId String @map("session_id")
+  generation Int
+  sourceIdentity String @map("source_identity")
+  validatorVersion String @map("validator_version")
+  inspection Json
+  decision String @default("PENDING")
+  version Int @default(1)
+  decidedBy Int? @map("decided_by")
+  reason String?
+  entryPath String? @map("entry_path")
+  decidedAt DateTime? @map("decided_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  session AssetUploadSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  @@unique([sessionId, generation])
+  @@index([decision, createdAt])
+  @@map("build_reviews")
 }

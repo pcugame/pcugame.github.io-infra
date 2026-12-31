@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useState } from 'react';
+import { DialogFrame, DialogTitle, DialogDescription } from '../ui';
 import { env } from '../../lib/env';
 
 type Screenshot = { file: string; caption: string; alt: string; width: number; height: number };
@@ -33,32 +34,16 @@ const screenshots: Record<string, Screenshot | undefined> = {
 };
 
 function EnlargedScreenshot({ screenshot, src, onClose }: { screenshot: Screenshot; src: string; onClose: () => void }) {
-	const dialog = useRef<HTMLDialogElement>(null);
-	const captionId = useId();
-	useEffect(() => {
-		const element = dialog.current;
-		const previousOverflow = document.body.style.overflow;
-		if (element) {
-			if (typeof element.showModal === 'function') element.showModal();
-			else element.setAttribute('open', '');
-		}
-		document.body.style.overflow = 'hidden';
-		return () => {
-			if (typeof element?.close === 'function') element.close();
-			else element?.removeAttribute('open');
-			document.body.style.overflow = previousOverflow;
-		};
-	}, []);
 	return (
-		<dialog className="graphics-screenshot-dialog" ref={dialog} aria-label="브라우저 설정 화면" aria-describedby={captionId}
-			onCancel={(event) => { event.preventDefault(); event.stopPropagation(); onClose(); }}>
+		<DialogFrame size="custom" className="graphics-screenshot-dialog"
+			overlayClassName="dialog-overlay graphics-screenshot-overlay" onClose={onClose}>
 			<div className="graphics-screenshot-dialog__header">
-				<strong>브라우저 설정 화면</strong>
+				<DialogTitle asChild><strong>브라우저 설정 화면</strong></DialogTitle>
 				<button type="button" onClick={onClose} aria-label="확대 이미지 닫기">×</button>
 			</div>
 			<div className="graphics-screenshot-dialog__content"><img src={src} alt={screenshot.alt} width={screenshot.width} height={screenshot.height} /></div>
-			<p id={captionId}>{screenshot.caption}</p>
-		</dialog>
+			<DialogDescription>{screenshot.caption}</DialogDescription>
+		</DialogFrame>
 	);
 }
 
