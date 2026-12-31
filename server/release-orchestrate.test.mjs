@@ -64,6 +64,17 @@ esac
   return { run, release, events, evidence, env };
 }
 
+test('preloaded images need no registry login and still fail closed on artifact mismatch', t => {
+  const local = { PULL_API_IMAGE: 'false', GHCR_TOKEN: '', GHCR_USERNAME: '' };
+  const f = fixture(t, local);
+  assert.equal(f.run('preflight').status, 0);
+  assert.match(f.events(), /release-artifact-preflight phase2[\s\S]*release-assert phase2/);
+  const invalid = fixture(t, { ...local, FAIL_STAGE: 'release-artifact-preflight phase2' });
+  assert.notEqual(invalid.run('preflight').status, 0);
+  assert.doesNotMatch(invalid.events(), /release-assert|drain/);
+  assert.notEqual(fixture(t, { GHCR_TOKEN: '' }).run('preflight').status, 0);
+});
+
 test('normal orchestration preserves phase order and records only verified final source/digest', t => {
   const f = fixture(t), result = f.release();
   assert.equal(result.status, 0, result.stderr);
