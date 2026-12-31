@@ -51,5 +51,7 @@ apps/web/src/pages/admin/AdminPreview.tsx
 # Reviewed Quadlet adoption policy
 !server/quadlet/ADOPTION.md
 !server/quadlet/COMPATIBILITY.md
+!server/pull/OWNER.md
 __pycache__/
 *.pyc
+pcu-app.json.asc

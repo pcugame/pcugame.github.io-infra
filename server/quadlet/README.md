@@ -32,7 +32,7 @@ Requires Bash and Python 3. Choose a new absolute output directory whose parent
 already exists, outside active Quadlet search directories:
 
 ```sh
-API_IMAGE='ghcr.io/pcugame/pcu-graduationproject-v2-api@sha256:<64-lowercase-hex>' \
+API_IMAGE='ghcr.io/pcugame/pcu-graduationproject-v2-api-public@sha256:<64-lowercase-hex>' \
   DEPLOY_DIR=/srv/graduationproject_v2 \
   bash server/quadlet/render.sh /private/path/quadlet-review
 python3 server/quadlet/parity.test.py
@@ -50,7 +50,7 @@ Invalid input diagnostics do not echo supplied values.
 
 | Structural input | Default / requirement |
 | --- | --- |
-| `API_IMAGE` | Required immutable digest in `ghcr.io/pcugame/pcu-graduationproject-v2-api` |
+| `API_IMAGE` | Required immutable digest in `ghcr.io/pcugame/pcu-graduationproject-v2-api-public` |
 | `DEPLOY_DIR` | `/srv/graduationproject_v2` (path prefix only; `.env` is ignored) |
 | `API_BIND_HOST` | `127.0.0.1` |
 | `API_PORT` | `4000`; decimal 1–65535 |

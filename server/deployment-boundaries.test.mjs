@@ -55,7 +55,7 @@ assert.doesNotMatch(deploy, /PCU_RELEASE_SCHEMA_PHASE/);
 assert.match(deploy, /release_schema_phase" == phase2/);
 assert.match(deploy, /START_DEDICATED_WORKERS:-true}" == true[\s\S]*legacy runtime bypass is retired/);
 assert.match(deploy, /must use an immutable @sha256 release digest/);
-assert.match(deploy, /ghcr\\\.io\/pcugame\/pcu-graduationproject-v2-api@sha256/);
+assert.match(deploy, /ghcr\\\.io\/pcugame\/pcu-graduationproject-v2-api-public@sha256/);
 assert.match(deploy, /image source revision label does not match RELEASE_SOURCE_SHA/);
 assert.doesNotMatch(deploy, /ROLLBACK_AUTH|ROLLBACK_CONSUMED|assert_phase1_rollback_authorization/);
 assert.doesNotMatch(deploy, /\*:\s*sha-|localhost\/\*:rollback-/);
@@ -145,7 +145,7 @@ const writeRuntimeFixture = async (fixture) => {
         await writeFile(join(fixtureDir, 'runtime-env', `${file}.env`), values.filter(([key]) => keys.has(key)).map(([key,value]) => `${key}=${value}`).join('\n') + '\n');
     }
 };
-const fixtureReleaseEnv = { API_IMAGE: 'ghcr.io/pcugame/pcu-graduationproject-v2-api@sha256:' + 'a'.repeat(64), RELEASE_SCHEMA_PHASE: 'phase2' };
+const fixtureReleaseEnv = { API_IMAGE: 'ghcr.io/pcugame/pcu-graduationproject-v2-api-public@sha256:' + 'a'.repeat(64), RELEASE_SCHEMA_PHASE: 'phase2' };
 const runBoundary = async (fixture, command = 'boundary-preflight', extraEnv = {}, commandArgs = []) => {
 	await writeFile(join(fixtureDir, '.env'), fixture);
 	await writeRuntimeFixture(fixture);
@@ -363,7 +363,7 @@ exit 0
 `);
 await chmod(fakePodman, 0o755);
 const releaseDigest = `sha256:${'1'.repeat(64)}`;
-const releaseImage = `ghcr.io/pcugame/pcu-graduationproject-v2-api@${releaseDigest}`;
+const releaseImage = `ghcr.io/pcugame/pcu-graduationproject-v2-api-public@${releaseDigest}`;
 const releaseSourceSha = '2'.repeat(40);
 const releaseEnv = {
 	PATH: `${fakeBin}:${fixturePath}`,
@@ -410,8 +410,9 @@ assert.notEqual(mutableTagRelease.status, 0, 'mutable sha-* release tag unexpect
 assert.match(`${mutableTagRelease.stdout}\n${mutableTagRelease.stderr}`, /must use an immutable @sha256/);
 
 for (const unauthorizedImage of [
-	`registry.example/pcugame/pcu-graduationproject-v2-api@${releaseDigest}`,
-	`ghcr.io/other/pcu-graduationproject-v2-api@${releaseDigest}`,
+	`ghcr.io/pcugame/pcu-graduationproject-v2-api@${releaseDigest}`,
+	`registry.example/pcugame/pcu-graduationproject-v2-api-public@${releaseDigest}`,
+	`ghcr.io/other/pcu-graduationproject-v2-api-public@${releaseDigest}`,
 	`ghcr.io/pcugame/other-api@${releaseDigest}`,
 ]) {
 	const unauthorizedRelease = await runBoundary(boundaryFixture, 'release-artifact-preflight', {

@@ -6,7 +6,7 @@ import { apply, runStage } from './pull/apply.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/release-api-cutover.yml', import.meta.url), 'utf8');
 test('snapshot rejects deployment and forward-fix inputs', () => {
- const base = { ...process.env, RELEASE_OPERATION: 'snapshot', FINAL_IMAGE: '', FORWARD_FIX_ACKNOWLEDGEMENT: '', EXPECTED_IMAGE_REPO: 'ghcr.io/pcugame/pcu-graduationproject-v2-api', GITHUB_OUTPUT: '/dev/null' };
+ const base = { ...process.env, RELEASE_OPERATION: 'snapshot', FINAL_IMAGE: '', FORWARD_FIX_ACKNOWLEDGEMENT: '', EXPECTED_IMAGE_REPO: 'ghcr.io/pcugame/pcu-graduationproject-v2-api-public', GITHUB_OUTPUT: '/dev/null' };
  assert.equal(spawnSync('bash', ['server/release-inputs.sh'], { env: base }).status, 0);
  for (const key of ['FINAL_IMAGE', 'FORWARD_FIX_ACKNOWLEDGEMENT']) assert.notEqual(spawnSync('bash', ['server/release-inputs.sh'], { env: { ...base, [key]: 'unexpected' } }).status, 0, key);
 });

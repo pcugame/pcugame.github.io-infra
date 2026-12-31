@@ -116,7 +116,7 @@ class Lifecycle(unittest.TestCase):
             # HOME is private. No production config/secrets are loaded by tools.
             self.environment['HOME'] = str(root)
             render_environment = dict(self.environment, API_IMAGE=
-                'ghcr.io/pcugame/pcu-graduationproject-v2-api@sha256:' + 'a' * 64,
+                'ghcr.io/pcugame/pcu-graduationproject-v2-api-public@sha256:' + 'a' * 64,
                 DEPLOY_DIR=str(root / 'deployment'))
             helper_dir = root / 'deployment/runtime-helpers'
             helper_dir.mkdir(parents=True)

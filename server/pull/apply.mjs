@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 const limits = {
@@ -8,19 +7,14 @@ const limits = {
   'assert-pre-migration': 10, recover: 10,
 };
 
-// Pull before maintenance. Neither the status token nor the temporary registry
-// auth file belongs in checkout, .env, backup, migration or runtime containers.
-export function pullImage(image, username, token, exec = execFileSync) {
-  const directory = mkdtempSync(join(process.env.XDG_RUNTIME_DIR, 'pcu-auth-'));
-  const auth = join(directory, 'auth.json');
-  try {
-    exec('podman', ['login', '--authfile', auth, '--username', username, '--password-stdin', 'ghcr.io'],
-      { input: token, timeout: 60000 });
-    exec('timeout', ['--kill-after=30s', '60m', 'podman', 'pull', '--authfile', auth, '--quiet', image],
-      { stdio: ['ignore', 'inherit', 'inherit'] });
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+// The explicitly empty auth file keeps cached operator logins out of the pull.
+// Use the same rootless image store as Quadlet, before any maintenance.
+export function pullImage(image, directory, exec = execFileSync) {
+  const auth = join(directory, 'deploy/anonymous.json');
+  exec('timeout', ['--kill-after=30s', '60m', 'podman', 'pull', '--authfile', auth, '--tls-verify=true', '--quiet', image], {
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR },
+    stdio: ['ignore', 'inherit', 'inherit'],
+  });
 }
 
 export function runStage(stage, { request, directory, deployDir, smokeUrl }, exec = execFileSync) {

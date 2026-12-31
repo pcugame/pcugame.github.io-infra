@@ -4,10 +4,10 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
 const workflow = readFileSync(new URL('../.github/workflows/release-api-cutover.yml', import.meta.url), 'utf8');
-const image = `ghcr.io/pcugame/pcu-graduationproject-v2-api@sha256:${'a'.repeat(64)}`;
+const image = `ghcr.io/pcugame/pcu-graduationproject-v2-api-public@sha256:${'a'.repeat(64)}`;
 function authorize(overrides = {}) {
   return spawnSync('bash', ['server/release-inputs.sh'], { encoding: 'utf8', env: {
-    PATH: process.env.PATH, GITHUB_OUTPUT: '/dev/null', EXPECTED_IMAGE_REPO: 'ghcr.io/pcugame/pcu-graduationproject-v2-api',
+    PATH: process.env.PATH, GITHUB_OUTPUT: '/dev/null', EXPECTED_IMAGE_REPO: 'ghcr.io/pcugame/pcu-graduationproject-v2-api-public',
     RELEASE_OPERATION: 'phase2', FINAL_IMAGE: image, PHASE1_IMAGE: '', PHASE1_SOURCE_SHA: '',
     FORWARD_FIX_ACKNOWLEDGEMENT: '', ...overrides,
   } });

@@ -37,6 +37,8 @@ jobs:
       source_sha: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Verify exact merged source
         env:
           GITHUB_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -76,7 +78,7 @@ jobs:
           push: true
           platforms: ${{ vars.API_TARGET_PLATFORMS || 'linux/amd64' }}
           tags: |
-            ghcr.io/${{ github.repository_owner }}/pcu-graduationproject-v2-api:latest
+            ghcr.io/${{ github.repository_owner }}/pcu-graduationproject-v2-api-public:latest
           build-args: |
             RELEASE_SOURCE_SHA=${{ github.sha }}
           # GHA cache layers: unchanged stages (apt-get, npm ci, sharp workaround) are
@@ -88,13 +90,15 @@ jobs:
 
       - name: Verify immutable release artifact from the merged source
         env:
-          RELEASE_IMAGE: ghcr.io/${{ github.repository_owner }}/pcu-graduationproject-v2-api@${{ steps.release-image.outputs.digest }}
+          # Verify the same anonymous read required by the production host.
+          DOCKER_CONFIG: ${{ runner.temp }}/pcu-anonymous
+          RELEASE_IMAGE: ghcr.io/${{ github.repository_owner }}/pcu-graduationproject-v2-api-public@${{ steps.release-image.outputs.digest }}
           RELEASE_SOURCE_SHA: ${{ github.sha }}
         run: node apps/api/scripts/verify-release-artifact.mjs
 
       - name: Check Unreal inspection in the verified API image
         env:
-          RELEASE_IMAGE: ghcr.io/${{ github.repository_owner }}/pcu-graduationproject-v2-api@${{ steps.release-image.outputs.digest }}
+          RELEASE_IMAGE: ghcr.io/${{ github.repository_owner }}/pcu-graduationproject-v2-api-public@${{ steps.release-image.outputs.digest }}
         run: |
           docker run --rm -i --pull=never --network none --read-only \
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
@@ -103,13 +107,13 @@ jobs:
       - name: Record immutable release digest
         run: |
           printf 'Use this exact production input (mutable tags are rejected):\n%s@%s\n' \
-            'ghcr.io/${{ github.repository_owner }}/pcu-graduationproject-v2-api' \
+            'ghcr.io/${{ github.repository_owner }}/pcu-graduationproject-v2-api-public' \
             '${{ steps.release-image.outputs.digest }}' >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Publish verified release manifest
         id: manifest
         env:
-          RELEASE_IMAGE: ghcr.io/${{ github.repository_owner }}/pcu-graduationproject-v2-api@${{ steps.release-image.outputs.digest }}
+          RELEASE_IMAGE: ghcr.io/${{ github.repository_owner }}/pcu-graduationproject-v2-api-public@${{ steps.release-image.outputs.digest }}
         run: |
           node -e 'require("node:fs").writeFileSync("release-image.json", JSON.stringify({source_sha: process.env.GITHUB_SHA, image: process.env.RELEASE_IMAGE}))'
           echo "image=${RELEASE_IMAGE}" >> "$GITHUB_OUTPUT"

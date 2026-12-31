@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const repository = 'pcugame/pcugame.github.io-infra';
-const imagePattern = /^ghcr\.io\/pcugame\/pcu-graduationproject-v2-api@sha256:[a-f0-9]{64}$/;
+const imagePattern = /^ghcr\.io\/pcugame\/pcu-graduationproject-v2-api-public@sha256:[a-f0-9]{64}$/;
 export function validateManifest(manifest, source) {
   if (!/^[a-f0-9]{40}$/.test(source) || manifest?.source_sha !== source || !imagePattern.test(manifest?.image ?? '')) {
     throw new Error('Verified release manifest source or immutable image does not match dispatched master');

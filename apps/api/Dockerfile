@@ -64,6 +64,7 @@ RUN npm run build --workspace=@pcu/contracts && \
 FROM node:26.12.1-bookworm-slim AS runner
 ARG RELEASE_SOURCE_SHA
 LABEL org.opencontainers.image.revision="${RELEASE_SOURCE_SHA}"
+LABEL org.opencontainers.image.source="https://github.com/pcugame/pcugame.github.io-infra"
 WORKDIR /app
 ENV NODE_ENV=production
 
@@ -76,13 +77,17 @@ RUN apt-get update && \
 COPY --from=ue-inspector /out /opt/ue-inspector
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/apps/api/node_modules ./apps/api/node_modules
-COPY --from=builder /app/packages/contracts ./packages/contracts
+COPY --from=builder /app/packages/contracts/package.json ./packages/contracts/
+COPY --from=builder /app/packages/contracts/dist ./packages/contracts/dist
 COPY --from=builder /app/apps/api/dist ./apps/api/dist
 COPY --from=builder /app/apps/api/dist-release ./apps/api/dist-release
-COPY --from=builder /app/apps/api/prisma ./apps/api/prisma
+COPY --from=builder /app/apps/api/prisma/schema.prisma ./apps/api/prisma/
+COPY --from=builder /app/apps/api/prisma/migrations ./apps/api/prisma/migrations
+COPY --from=builder /app/apps/api/prisma/contract-migration-paths ./apps/api/prisma/contract-migration-paths
 COPY --from=builder /app/apps/api/prisma.config.ts ./apps/api/prisma.config.ts
 COPY --from=builder /app/apps/api/package.json ./apps/api/
 COPY --from=builder /app/package.json ./
+COPY LICENSE ./
 
 RUN mkdir -p /app/storage/protected /app/storage/public && \
     chown -R appuser:appgroup /app/storage

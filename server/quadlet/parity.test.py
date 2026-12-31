@@ -16,7 +16,7 @@ from generator_checks import select_generator, generate, assert_graph
 
 HERE = Path(__file__).resolve().parent
 DEPLOY = HERE.parent / 'deploy.sh'
-IMAGE = 'ghcr.io/pcugame/pcu-graduationproject-v2-api@sha256:' + 'a' * 64
+IMAGE = 'ghcr.io/pcugame/pcu-graduationproject-v2-api-public@sha256:' + 'a' * 64
 COMMON_REQUIRED = '''SESSION_SECRET GOOGLE_CLIENT_IDS DATABASE_URL S3_ENDPOINT
 S3_PUBLIC_SIGNING_ENDPOINT S3_PROTECTED_DOWNLOAD_SIGNING_ENDPOINT PUBLIC_ASSET_ORIGIN
 S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY API_PUBLIC_URL WEB_PUBLIC_URL CORS_ALLOWED_ORIGINS
@@ -246,7 +246,8 @@ class Parity(unittest.TestCase):
             self.assertFalse(any(path.suffix == '.env' for path in (root / 'first').iterdir()))
 
     def test_rejects_invalid_topology_without_outputs(self):
-        for overrides in ({'API_IMAGE': 'repository:latest'}, {'API_PORT': '65536'}, {'DEPLOY_DIR': 'relative'},
+        for overrides in ({'API_IMAGE': 'repository:latest'}, {'API_IMAGE': IMAGE.replace('-public@', '@')},
+                          {'API_PORT': '65536'}, {'DEPLOY_DIR': 'relative'},
                           {'APP_RUNTIME_ENV_FILE': '/same', 'POSTGRES_RUNTIME_ENV_FILE': '/same'}):
             with self.subTest(overrides=overrides), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)

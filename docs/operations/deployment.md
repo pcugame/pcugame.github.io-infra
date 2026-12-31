@@ -36,9 +36,9 @@ Deploy Release는 `production` environment와 `production-object-cutover` 동시
 | `VITE_BASE_PATH`, `VITE_VISIBILITY_CONTROLS_ENABLED` variables | Web build 선택 설정. workflow 기본값은 `/`, `false` |
 | `API_TARGET_PLATFORMS` variable | API 이미지 build 대상. 기본값 `linux/amd64` |
 
-배포 계정의 `~/.config/pcu-release/`에서 `ghcr.user`, `github.token`, `receipt.key`와 선택 설정 `smoke-url`을 관리한다. GitHub의 기존 SSH 및 GHCR 배포용 secrets는 새 워크플로에서 참조하지 않는다. 전환과 비상 경로 확인 후 다른 사용처가 없는 기존 전용 키와 토큰을 폐기한다.
+배포 계정의 `~/.config/pcu-release/`에서 `app.json`, `receipt.key`와 선택 설정 `smoke-url`을 관리한다. GitHub의 기존 SSH 및 GHCR 배포용 secrets는 새 워크플로에서 참조하지 않는다. 전환과 비상 경로 확인 후 다른 사용처가 없는 기존 전용 키와 토큰을 폐기한다.
 
-이미지 build는 `GITHUB_TOKEN`으로 GHCR에 게시한다. Pages 검사는 대상 저장소 `pcugame/pcugame.github.io`의 활성 상태, default branch `master`, 토큰의 쓰기 권한을 확인한다. 특정 계정이나 관리자 권한을 요구하는 검사는 없다.
+서버는 [저장소 전용 GitHub App](../../server/pull/OWNER.md)으로 승인된 실행을 조회하고 서명한 결과를 보고한다. 이미지 build는 `GITHUB_TOKEN`으로 GHCR에 게시하고 빈 Docker 설정으로 익명 다운로드를 검증한다. Pages 검사는 대상 저장소 `pcugame/pcugame.github.io`의 활성 상태, default branch `master`, 토큰의 쓰기 권한을 확인한다. 특정 계정이나 관리자 권한을 요구하는 검사는 없다.
 
 ## 일반 release 실행
 
@@ -65,7 +65,7 @@ API 검증 기록이 있으면 이미지 빌드 전의 중복 `verify:api-releas
 
 [resolve-release-image.mjs](../../server/resolve-release-image.mjs)는 같은 SHA의 성공한 master build에서 `verified-api-release-<SHA>` artifact를 찾는다. manifest 보관 기간은 30일이다. 사용 가능한 결과가 없으면 기존 build workflow를 호출하여 같은 소스를 빌드한다.
 
-이미지는 `ghcr.io/pcugame/pcu-graduationproject-v2-api@sha256:<digest>`로 선택한다. build가 게시하는 `latest` tag는 배포 입력이 아니다. build와 서버 사전 검사에서 OCI revision label, digest와 필요한 runtime·release CLI 구성을 검증한다. API·worker·migration에는 같은 release 이미지를 사용한다. 서버가 점검 정지 전에 임시 인증 파일로 한 번만 가져온 뒤 파일을 지운다. 이후에는 같은 로컬 이미지의 digest와 source를 재검사한다. 배포 스크립트와 Quadlet 후보는 `${DEPLOY_DIR}/pull-state/<run_id>-<run_attempt>/controls/server/`에 두고 운영 설정과 백업은 기존 경로에 유지한다.
+이미지는 `ghcr.io/pcugame/pcu-graduationproject-v2-api-public@sha256:<digest>`로 선택한다. build가 게시하는 `latest` tag는 배포 입력이 아니다. build와 서버 사전 검사에서 OCI revision label, digest와 필요한 runtime·release CLI 구성을 검증한다. API·worker·migration에는 같은 release 이미지를 사용한다. 서버는 점검 정지 전에 빈 레지스트리 인증 파일로 공개 이미지를 한 번만 가져온다. 이전 비공개 패키지는 이미 설치된 Quadlet을 대조할 때만 허용한다. 새 요청은 공개 패키지 전용 `pcu-pull-v2` 형식을 사용하므로 배포 전에 리스너도 갱신한다. 이후에는 같은 로컬 이미지의 digest와 source를 재검사한다. 배포 스크립트와 Quadlet 후보는 `${DEPLOY_DIR}/pull-state/<run_id>-<run_attempt>/controls/server/`에 두고 운영 설정과 백업은 기존 경로에 유지한다.
 
 Web의 test·lint·build와 Pages 접근 검사를 수행한다. 서버의 `preflight`는 공개 파일 smoke 대상 준비·검증, 이미지·DB 호환성 검사와 IP 차단 상태 점검을 수행한다. 다음 `backup` 단계에서 온라인 DB snapshot·격리 복원 검증을 수행한다. 호환성 검사가 실패하면 일반 release를 계속 진행하지 않는다.
 

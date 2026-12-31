@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolveReleaseImage, validateManifest } from './resolve-release-image.mjs';
 const source = 'a'.repeat(40);
-const image = `ghcr.io/pcugame/pcu-graduationproject-v2-api@sha256:${'b'.repeat(64)}`;
+const image = `ghcr.io/pcugame/pcu-graduationproject-v2-api-public@sha256:${'b'.repeat(64)}`;
 const run = { id: 1, head_sha: source, head_branch: 'master', conclusion: 'success', event: 'push' };
 const artifact = { id: 2, name: `verified-api-release-${source}`, expired: false };
 function api(runs = [run], artifacts = [artifact]) {

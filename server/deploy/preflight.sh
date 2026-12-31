@@ -9,7 +9,7 @@ require_immutable_release_images() {
   for pair in "API_IMAGE=${API_IMAGE}" "MIGRATION_IMAGE=${MIGRATION_IMAGE}"; do
     local name="${pair%%=*}"
     local image="${pair#*=}"
-    [[ "$image" =~ ^ghcr\.io/pcugame/pcu-graduationproject-v2-api@sha256:[0-9a-f]{64}$ ]] || {
+    [[ "$image" =~ ^ghcr\.io/pcugame/pcu-graduationproject-v2-api-public@sha256:[0-9a-f]{64}$ ]] || {
       echo "ERROR: $name must use an immutable @sha256 release digest from the exact authorized repository ${RELEASE_IMAGE_REPOSITORY}@sha256:<64 lowercase hex>: $image"
       return 1
     }
@@ -226,9 +226,9 @@ validate_release_image_pair() {
 
 pull_release_images() {
   if [[ "$PULL_API_IMAGE" == "true" ]]; then
-    podman pull -q "$API_IMAGE"
+    podman pull --authfile "$DEPLOY_SCRIPT_DIR/deploy/anonymous.json" --tls-verify=true -q "$API_IMAGE"
     if [[ "$MIGRATION_IMAGE" != "$API_IMAGE" ]]; then
-      podman pull -q "$MIGRATION_IMAGE"
+      podman pull --authfile "$DEPLOY_SCRIPT_DIR/deploy/anonymous.json" --tls-verify=true -q "$MIGRATION_IMAGE"
     fi
   else
     podman image inspect "$API_IMAGE" >/dev/null

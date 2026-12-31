@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parent
-IMAGE = 'ghcr.io/pcugame/pcu-graduationproject-v2-api@sha256:' + 'a' * 64
+IMAGE = 'ghcr.io/pcugame/pcu-graduationproject-v2-api-public@sha256:' + 'a' * 64
 OLD = IMAGE.replace('a' * 64, 'b' * 64)
 APPS = ['gp-api', *['gp-worker-' + name for name in ('game-validation', 'webgl', 'video', 'image', 'export', 'project-publication')]]
 MOCKS = r'''
@@ -130,6 +130,10 @@ class Deploy(unittest.TestCase):
                 FAIL=failure, QUADLET_DIR=str(units), PYTHONDONTWRITEBYTECODE='1')
             result = subprocess.run(['bash', str(HERE / 'render.sh'), str(units)], env=environment, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0)
+            if failure == 'private-installed':
+                for name in APPS:
+                    unit = units / f'{name}.container'
+                    unit.write_text(unit.read_text().replace('-public@', '@'))
             if failure == 'quadletdropin': (units / 'container.d').mkdir()
             if failure in ('externaldropin', 'managerdropin'):
                 alternate = root / 'alternate'
@@ -172,6 +176,12 @@ class Deploy(unittest.TestCase):
         self.assertTrue(dump < contract < activation)
         self.assertEqual(images, [IMAGE] * 7)
         self.assertFalse(marker)
+
+    def test_first_public_release_can_replace_installed_private_images(self):
+        result, _, marker, images = self.run_fixture('release', 'private-installed')
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertFalse(marker)
+        self.assertEqual(images, [IMAGE] * 7)
 
     def test_release_failure_gates(self):
         for failure in ('artifact', 'backup', 'emptybackup', 'migration'):

@@ -40,7 +40,7 @@ class ColdStart(unittest.TestCase):
             root = Path(temporary)
             environment['HOME'] = str(root)
             rendered, generated = root/'rendered', root/'generated'
-            subprocess.run(['bash',str(HERE/'render.sh'),str(rendered)], env=environment | {'DEPLOY_DIR':str(root),'API_IMAGE':'ghcr.io/pcugame/pcu-graduationproject-v2-api@sha256:'+'a'*64}, check=True, capture_output=True)
+            subprocess.run(['bash',str(HERE/'render.sh'),str(rendered)], env=environment | {'DEPLOY_DIR':str(root),'API_IMAGE':'ghcr.io/pcugame/pcu-graduationproject-v2-api-public@sha256:'+'a'*64}, check=True, capture_output=True)
             generated.mkdir()
             result = generate(generator, rendered, generated, environment)
             self.assertEqual(result.returncode,0,'native generation failed; output withheld')

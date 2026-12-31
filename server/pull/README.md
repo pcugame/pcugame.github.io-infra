@@ -11,12 +11,15 @@
 - 서버는 HTTPS로 GitHub API, 공개 제어 저장소, GHCR과 해당 이미지 저장소, 공개 웹·파일에 접근한다.
   Git, Node.js 20 이상, Bash, GNU coreutils, util-linux의 flock, systemd 사용자 관리자와 기존 Podman·Python 3 환경을 쓴다.
   서버에 GitHub CLI나 npm 패키지를 설치할 필요가 없다.
-- 서버 전용 [classic PAT](https://github.com/settings/tokens/new?scopes=read:packages,repo:status&description=PCU%20production%20pull)는
-  [패키지 읽기](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)와
-  [커밋 상태 쓰기](https://docs.github.com/en/rest/commits/statuses) 권한만 준다.
-  `read:packages`, `repo:status`를 선택한다. 계정에 대상 패키지 읽기와 제어 저장소 상태 쓰기 권한이 있어야 한다.
-  classic PAT의 권한은 이 저장소에만 한정되지 않으므로 가능한 한 전용 계정을 사용하고 만료 전 교체한다.
-  Pages 쓰기 토큰은 Actions에 둔다.
+- [공개 API 패키지](https://github.com/users/pcugame/packages/container/package/pcu-graduationproject-v2-api-public)는
+  로그인 없이 다이제스트로 가져온다. `ghcr.user`와 `read:packages` 권한은 필요 없다.
+  최초 빌드 후 관리자가 **새 패키지**의 Package settings → Change visibility에서 Public을 선택한다.
+  [공개 전환은 되돌릴 수 없다](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#configuring-visibility-of-packages-for-your-personal-account).
+  과거 이미지가 있는 `pcu-graduationproject-v2-api`는 비공개로 유지한다.
+- GitHub API 조회와 [커밋 상태 쓰기](https://docs.github.com/en/rest/commits/statuses)는 이 저장소에만
+  설치한 비공개 GitHub App이 담당한다. Actions·Contents 읽기와 Commit statuses 쓰기를 사용한다.
+  [설치 토큰](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)은
+  메모리에서만 유지하고 만료 전에 갱신한다. 별도의 Pages 쓰기 토큰은 Actions에 둔다.
 - 상태 쓰기 권한만으로는 게시를 승인할 수 없다. 호스트 전용 Ed25519 개인키로 저장소, 워크플로,
   실행 번호·시도 번호, SHA, 요청 이름과 결과를 묶어 서명한다. Actions가 [공개키](receipt.pub)로 검증한다.
   이 키는 SSH나 기존 수동 이미지 전송용 GnuPG 키와 별개이다.
@@ -44,26 +47,9 @@ install -d -m 700 "$config"
 openssl pkey -in "$config/receipt.key" -pubout
 ```
 
-토큰은 터미널의 숨김 입력으로 등록한다. 저장소·셸 이력·인수·런타임 환경에는 기록하지 않는다.
-아래에서 사용자명은 토큰을 발급한 계정이다. 교체는 실행 중인 작업이 없는 때에 한다.
-
-```bash
-(
-  set -eu
-  exec 9>/srv/graduationproject_v2/cutover-state/operator-release.lock
-  flock -n 9
-  read -rp 'GitHub user: ' login
-  read -rsp 'GitHub token: ' token
-  printf '\n'
-  test -n "$token" && test -n "$login" || exit 1
-  userfile=$(mktemp "$config/.user.XXXXXXXX")
-  tokenfile=$(mktemp "$config/.token.XXXXXXXX")
-  printf '%s\n' "$login" > "$userfile"
-  printf '%s' "$token" > "$tokenfile"
-  mv -T "$userfile" "$config/ghcr.user"
-  mv -T "$tokenfile" "$config/github.token"
-)
-```
+[소유자 등록과 앱 가져오기](OWNER.md)를 먼저 완료한다. `app.json`은 `gh-deploy` 소유의 0600 파일로 두고
+앱 키, 서명 키, 암호화된 전달 파일을 저장소에 올리지 않는다. 만료된 개인 토큰으로 대체하지 않는다.
+교체할 때는 작업과 잠금 상태를 먼저 확인한다. 새 키로 조회·상태 보고를 검증한 뒤 이전 앱 키를 폐기한다.
 
 공개 파일 검사를 별도로 지정하려면 같은 디렉터리의 `smoke-url`에 공개된 HTTPS 객체 주소 한 줄을
 권한 0600으로 저장한다. 생략하면 공개 전시회 포스터를 선택한다. 서명 URL과 비공개 파일은 허용하지 않는다.
@@ -101,11 +87,24 @@ journalctl --user -u pcu-release.service -n 40 --no-pager
 
 `check`는 키 일치 여부와 요청 조회만 확인한다. `Host key and workflow lookup verified.`로 시작하는
 출력이 있어야 성공이다. 출력 없이 종료되면 리스너 경로와 설치 버전을 확인한다.
-`Credential present: false`이면 조회만 가능하다.
-타이머는 매번 설정 파일을 다시 읽는다. 토큰을 등록하거나 교체한 뒤 서비스를 재시작할 필요가 없다.
+등록한 앱 ID를 확인한다. 앱 설정이 없거나 권한과 설치 대상이 다르면 조회에 실패한다.
+타이머는 매번 설정 파일을 다시 읽는다. 키를 교체한 뒤 서비스를 재시작할 필요가 없다.
 `master`에 워크플로가 반영된 뒤 **Deploy Release → check-pull**로 양방향 확인을 한다.
 실행별 제어 파일을 가져와 SHA와 공개키를 검사하고 서명한 완료 상태를 보낸다. 서비스 중지,
-이미지 설치, DB 작업과 웹 게시는 없다. 패키지 읽기 권한은 실제 이미지 가져오기 전 별도로 확인한다.
+이미지 설치, DB 작업과 웹 게시는 없다. 패키지 공개 여부는 검증된 빌드의 `release-image.json`에서
+가져온 전체 주소를 다음과 같이 확인한다. 실패하면 배포를 중단하고 새 패키지의 공개 설정을 확인한다.
+
+```bash
+(
+  set -eu
+  read -rp 'Verified public image with digest: ' image
+  [[ "$image" =~ ^ghcr\.io/pcugame/pcu-graduationproject-v2-api-public@sha256:[0-9a-f]{64}$ ]]
+  auth=$(mktemp)
+  trap 'rm -f -- "$auth"' EXIT
+  printf '%s' '{"auths":{}}' > "$auth"
+  podman manifest inspect --authfile "$auth" "$image" >/dev/null
+)
+```
 
 `systemctl --user stop pcu-release.timer`는 다음 조회를 멈춘다. 실행 중인 서비스를 강제로 종료하지 않는다.
 작업이 끝난 뒤 `systemctl --user start pcu-release.timer`로 재개한다. 장기간 중지할 때는
@@ -116,7 +115,7 @@ journalctl --user -u pcu-release.service -n 40 --no-pager
 1. 약 2분 간격으로 현재 실행 중인 수동 `master` 요청만 조회한다. 환경 단계를 통과한 `cutover`가
    요청 게시를 마치고 응답을 기다릴 때만 시작한다. 같은 GitHub 실행의 다시 실행, 이전 실행,
    10분 넘은 요청, 취소·완료된 실행을 새 배포로 소비하지 않는다.
-2. Actions 산출물 이름 `pcu-pull-v1-<run_id>-<run_attempt>-<operation>-<digest 또는 none>`에
+2. Actions 산출물 이름 `pcu-pull-v2-<run_id>-<run_attempt>-<operation>-<digest 또는 none>`에
    공개 가능한 식별자만 둔다. 호스트는 해당 실행의 메타데이터만 읽는다. 압축을 풀거나 원격 명령을
    받지 않는다. 실행별 제어 파일은 GitHub의 해당 `master`에서 직접 가져온다.
 3. 호스트와 수동 백업이 `cutover-state/operator-release.lock`을 공유한다. 이미지와 설정 검사 후

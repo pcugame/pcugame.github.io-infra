@@ -199,7 +199,7 @@ SQL
 # database connection, network access, or access to the snapshot volume.
 rehearse_build_review() {
   local image="$1"
-  [[ "$image" =~ ^ghcr\.io/pcugame/pcu-graduationproject-v2-api@sha256:[0-9a-f]{64}$ ]] || die "invalid rehearsal image"
+  [[ "$image" =~ ^ghcr\.io/pcugame/pcu-graduationproject-v2-api-public@sha256:[0-9a-f]{64}$ ]] || die "invalid rehearsal image"
   [[ "$REHEARSAL_CREATED" == true && "$REHEARSAL_CONTAINER" == pcu-snapshot-restore-* && "$REHEARSAL_CONTAINER" != "$PG_CONTAINER" ]] || die "invalid restore target"
   podman run --rm -i --pull=never --network none --read-only --memory 256m --pids-limit 64 \
     --workdir /app/apps/api --entrypoint node "$image" dist-release/scripts/rehearse-build-review.js \

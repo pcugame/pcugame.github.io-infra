@@ -239,7 +239,6 @@ jobs:
     environment: production
     permissions:
       contents: read
-      packages: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -251,19 +250,16 @@ jobs:
       - name: Seal the verified image for the deployment host
         env:
           FINAL_IMAGE: ${{ needs.resolve_image.outputs.image || needs.build_image.outputs.image }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$FINAL_IMAGE" =~ ^ghcr\.io/pcugame/pcu-graduationproject-v2-api@sha256:[0-9a-f]{64}$ ]]
+          [[ "$FINAL_IMAGE" =~ ^ghcr\.io/pcugame/pcu-graduationproject-v2-api-public@sha256:[0-9a-f]{64}$ ]]
           if ! command -v skopeo >/dev/null; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends skopeo
           fi
           umask 077
           export GNUPGHOME="$(mktemp -d)"
-          auth="$RUNNER_TEMP/registry.json"
-          printf '%s' "$GH_TOKEN" | skopeo login --authfile "$auth" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
-          skopeo copy --all --preserve-digests --src-authfile "$auth" "docker://$FINAL_IMAGE" "oci-archive:$RUNNER_TEMP/api.oci"
+          skopeo copy --all --preserve-digests --src-no-creds "docker://$FINAL_IMAGE" "oci-archive:$RUNNER_TEMP/api.oci"
           gpg --batch --no-options --recipient-file server/release-receiver.asc --compress-algo none \
             --output "$RUNNER_TEMP/api.oci.gpg" --encrypt "$RUNNER_TEMP/api.oci"
           printf 'Source: %s\n\nImage: %s\n' "$GITHUB_SHA" "$FINAL_IMAGE" >> "$GITHUB_STEP_SUMMARY"
