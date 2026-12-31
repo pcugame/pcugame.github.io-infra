@@ -8,7 +8,7 @@ on:
         required: true
         type: choice
         default: release
-        options: [release, snapshot, forward-fix, enable-build-review]
+        options: [release, snapshot, forward-fix, enable-build-review, prepare-transfer]
       final_api_image:
         description: 'Immutable @sha256 API/worker image (required for forward fix)'
         required: false
@@ -100,7 +100,7 @@ jobs:
             bash "${DEPLOY_DIR}/release-db-snapshot.sh" "${RELEASE_SOURCE_SHA}"
 
   resolve_image:
-    if: ${{ inputs.operation == 'release' }}
+    if: ${{ inputs.operation == 'release' || inputs.operation == 'prepare-transfer' }}
     needs: authorize
     runs-on: ubuntu-latest
     outputs:
@@ -113,13 +113,13 @@ jobs:
         run: node server/resolve-release-image.mjs
 
   build_image:
-    if: ${{ inputs.operation == 'release' && needs.resolve_image.outputs.image == '' }}
+    if: ${{ (inputs.operation == 'release' || inputs.operation == 'prepare-transfer') && needs.resolve_image.outputs.image == '' }}
     needs: [authorize, resolve_image]
     uses: ./.github/workflows/deploy-api.yml
     secrets: inherit
 
   cutover:
-    if: ${{ always() && needs.authorize.result == 'success' && inputs.operation != 'snapshot' && inputs.operation != 'enable-build-review' && (inputs.operation != 'release' || (needs.resolve_image.result == 'success' && (needs.resolve_image.outputs.image != '' || needs.build_image.result == 'success'))) }}
+    if: ${{ always() && needs.authorize.result == 'success' && (inputs.operation == 'forward-fix' || (inputs.operation == 'release' && needs.resolve_image.result == 'success' && (needs.resolve_image.outputs.image != '' || needs.build_image.result == 'success'))) }}
     needs: [authorize, resolve_image, build_image]
     runs-on: ubuntu-latest
     environment: production
@@ -458,3 +458,46 @@ jobs:
           command_timeout: 30m
           envs: DEPLOY_DIR,RELEASE_SOURCE_SHA
           script: bash "${DEPLOY_DIR}/release-orchestrate.sh" enable-build-review
+
+  prepare_transfer:
+    if: ${{ !cancelled() && inputs.operation == 'prepare-transfer' && needs.authorize.result == 'success' && needs.resolve_image.result == 'success' && (needs.resolve_image.outputs.image != '' || needs.build_image.result == 'success') }}
+    needs: [authorize, resolve_image, build_image]
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify transfer source
+        env:
+          GITHUB_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: node server/verify-release-source.mjs
+      - name: Seal the verified image for the deployment host
+        env:
+          FINAL_IMAGE: ${{ needs.resolve_image.outputs.image || needs.build_image.outputs.image }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$FINAL_IMAGE" =~ ^ghcr\.io/pcugame/pcu-graduationproject-v2-api@sha256:[0-9a-f]{64}$ ]]
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends skopeo
+          fi
+          umask 077
+          export GNUPGHOME="$(mktemp -d)"
+          auth="$RUNNER_TEMP/registry.json"
+          printf '%s' "$GH_TOKEN" | skopeo login --authfile "$auth" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          skopeo copy --all --preserve-digests --src-authfile "$auth" "docker://$FINAL_IMAGE" "oci-archive:$RUNNER_TEMP/api.oci"
+          gpg --batch --no-options --recipient-file server/release-receiver.asc --compress-algo none \
+            --output "$RUNNER_TEMP/api.oci.gpg" --encrypt "$RUNNER_TEMP/api.oci"
+          printf 'Source: %s\n\nImage: %s\n' "$GITHUB_SHA" "$FINAL_IMAGE" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-api-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/api.oci.gpg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1

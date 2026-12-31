@@ -104,6 +104,17 @@ Pages 대상과 쓰기 권한을 다시 검사하고, 준비한 `apps/web/dist`�
 
 검증을 완료하면 source SHA와 image digest를 실행 로그 및 `${DEPLOY_DIR}/cutover-state/deployed-<SHA>.txt`에 기록한다. Release 완료 기록에는 workflow 실행 링크와 변경 기능 검증 결과도 남긴다.
 
+## 러너에서 운영 서버로 연결하지 못할 때
+
+운영자가 승인된 관리 연결을 쓸 수 있고 기존 실행이 **파일 전송 전**에 끝났다면 `Deploy Release`의 `prepare-transfer`를 선택할 수 있다. 기존 실행에서 서비스 중지나 DB 변경을 시도했다면 먼저 [실패와 복구](#실패와-복구)를 따른다. 새 작업은 동일한 `master` 검사와 `production` 환경을 거쳐 이미지만 준비한다. 서비스와 Pages는 그대로 유지된다.
+
+1. 성공한 실행의 SHA와 이미지 주소를 기록한다. [Skopeo](https://github.com/containers/skopeo/blob/main/docs/skopeo-copy.1.md)로 이미지 목록과 다이제스트를 보존한 뒤 [서버 공개키](../../server/release-receiver.asc)로 암호화한다. `sealed-api-<SHA>-<시도 번호>` 산출물은 하루 보관한다. 실행 번호와 시도 번호를 합친 `<run_id>-<run_attempt>`를 복구 키로 쓴다.
+2. 해당 실행에서 받은 `api.oci.gpg`와 같은 SHA의 제어 파일을 운영 서버로 전달한다. 일반 배포의 복사 목록에 [수신 스크립트](../../server/receive-release-image.sh)를 추가한다. 배포 계정으로 승인된 실행의 `FINAL_IMAGE`, `RELEASE_SOURCE_SHA`, `DEPLOY_DIR`, `RELEASE_RUN_KEY`를 지정한다. `bash receive-release-image.sh /절대경로/api.oci.gpg`로 이미지를 가져온다. 다이제스트와 소스 SHA가 일치해야 한다. 이 단계에서는 서비스를 중지하지 않는다.
+3. 같은 SHA에서 일반 배포와 동일한 설정으로 Web을 빌드하고 SHA를 기록한다. Pages 쓰기 권한 검사와 복구 지점 캡처를 마친다. 다른 배포가 없고 `master`가 그대로인지 확인한다. 파일 전달 작업 종료 후에는 GitHub 동시 실행 잠금이 해제되므로 운영자 간에 배포를 겹치지 않는다.
+4. 서버의 배포 셸에서만 `export PULL_API_IMAGE=false`를 지정한다. `bash release-orchestrate.sh`로 `preflight`, `backup`, `migrate`, `activate`, `health`를 순서대로 한 번씩 실행한다. 실패하면 즉시 중단하고 같은 복구 경계를 적용한다. 정상 상태를 확인한 뒤에만 Pages에 해당 빌드를 게시하고 `smoke`로 완료 기록을 남긴다. 검토 활성화가 필요하면 같은 SHA에서 `enable-build-review`를 별도 실행한다.
+
+수신용 GnuPG 키는 배포 계정만 접근하는 `cutover-state/transfer-gnupg`에 있다. 현재 키는 2028년 12월 30일 만료된다. 교체할 때는 서버의 새 전용 디렉터리에서 `gpg --quick-generate-key 'PCU release receiver' rsa3072 encr 2y`로 생성하고 공개키만 `gpg --armor --export <지문>`으로 내보낸다. 관리 연결에서 확인한 지문과 공개키가 일치하는지 검토하고 PR로 갱신한다. 수신 키나 서버 환경 파일을 저장소 또는 산출물에 넣지 않는다.
+
 ## 다중 엔진 검토 활성화
 
 첫 배포는 `BUILD_PACKAGE_REVIEW_ENABLED`를 생략하거나 `false`로 유지한다. 일반 배포 성공 후 공개 웹 SHA와 API 상태를 확인하고 같은 `master`에서 `Deploy Release`의 `operation=enable-build-review`를 별도 실행한다. 배포 성공 기록과 현재 이미지가 일치할 때만 `common.env`의 해당 키를 변경하고 워커와 API를 순서대로 재시작한다. 실패 시 같은 이미지에서 원래 설정으로 복구를 시도한다. PostgreSQL과 파일 저장소는 변경하지 않는다.

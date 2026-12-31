@@ -21,8 +21,8 @@ for (const phase of ['phase1', 'phase2', 'preflight', 'unknown']) {
 test('removed exception and observation inputs have no dispatch or execution path', () => {
   for (const key of ['phase1_api_image', 'phase1_source_sha', 'observation_exception_id', 'exception_profile', 'observation_started_at', 'observation_attestation', 'I_ACCEPT_SHORT_OBSERVATION', 'I_ATTEST_24H_ZERO_FALLBACK', 'contract-preflight']) assert.ok(!workflow.includes(key), key);
 });
-test('release and snapshot reject manual images and forward-fix acknowledgement', () => {
-  for (const phase of ['release', 'snapshot']) {
+test('only forward fixes accept manual images and acknowledgement', () => {
+  for (const phase of ['release', 'snapshot', 'enable-build-review', 'prepare-transfer']) {
     assert.equal(authorize({ RELEASE_OPERATION: phase, FINAL_IMAGE: '' }).status, 0);
     for (const override of [{ FINAL_IMAGE: image }, { FINAL_IMAGE: '', FORWARD_FIX_ACKNOWLEDGEMENT: 'unexpected' }]) assert.notEqual(authorize({ RELEASE_OPERATION: phase, ...override }).status, 0);
   }

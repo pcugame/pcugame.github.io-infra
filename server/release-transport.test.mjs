@@ -5,6 +5,24 @@ import test from 'node:test';
 const workflow = readFileSync(new URL('../.github/workflows/release-api-cutover.yml', import.meta.url), 'utf8');
 const steps = workflow.split(/^      - /m).slice(1);
 
+test('manual transfer seals only the verified image for the pinned production recipient', () => {
+  const transfer = workflow.replaceAll('\r\n', '\n').split('\n  prepare_transfer:\n')[1].split(/\n  [a-z_]+:\n/)[0];
+  assert.match(transfer, /inputs.operation == 'prepare-transfer'/);
+  assert.match(transfer, /needs.authorize.result == 'success'/);
+  assert.match(transfer, /environment: production/);
+  assert.match(transfer, /packages: read/);
+  assert.match(transfer, /verify-release-source\.mjs/);
+  assert.match(transfer, /needs.resolve_image.outputs.image \|\| needs.build_image.outputs.image/);
+  assert.match(transfer, /skopeo copy --all --preserve-digests/);
+  assert.match(transfer, /--recipient-file server\/release-receiver\.asc/);
+  assert.match(transfer, /path: \$\{\{ runner.temp \}\}\/api\.oci\.gpg\s+if-no-files-found: error/);
+  assert.match(transfer, /retention-days: 1/);
+  assert.doesNotMatch(transfer, /secrets\.|inputs\.final_api_image|appleboy|actions-gh-pages|release-orchestrate/);
+  const key = readFileSync(new URL('./release-receiver.asc', import.meta.url), 'utf8');
+  assert.match(key, /^-----BEGIN PGP PUBLIC KEY BLOCK-----/);
+  assert.doesNotMatch(key, /PRIVATE KEY/);
+});
+
 test('every release SSH/SCP action allows bounded connection establishment, including recovery', () => {
   const remote = steps.filter(step => /uses: appleboy\/(?:ssh|scp)-action@/.test(step));
   assert.equal(remote.length, 13);

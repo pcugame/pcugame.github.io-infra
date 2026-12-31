@@ -46,7 +46,8 @@ final_smoke() {
 }
 case "$command" in
   preflight)
-    login
+    # An imported image still has to pass the same digest, source and CLI checks.
+    if [[ "${PULL_API_IMAGE:-true}" != false ]]; then login; fi
     deploy release-artifact-preflight phase2
     deploy release-assert phase2
     node "${DEPLOY_DIR}/release-smoke-target.mjs" prepare "$RELEASE_SOURCE_SHA"

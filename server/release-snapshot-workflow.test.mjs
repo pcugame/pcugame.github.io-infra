@@ -14,7 +14,9 @@ test('snapshot rejects deployment and forward-fix inputs', () => {
 test('snapshot and cutover jobs are mutually exclusive under the existing production lock', () => {
   assert.match(workflow, /group: production-object-cutover/);
   assert.match(snapshot, /if: \$\{\{ inputs.operation == 'snapshot' \}\}/);
-  assert.match(workflow.slice(workflow.indexOf('\n  cutover:')), /inputs.operation != 'snapshot'/);
+  const cutover = workflow.split('\n  cutover:\n')[1].split('\n    needs:')[0];
+  assert.deepEqual([...cutover.matchAll(/inputs\.operation == '(.*?)'/g)].map(m => m[1]), ['forward-fix', 'release']);
+  assert.doesNotMatch(cutover, /inputs\.operation !=/);
   assert.match(snapshot, /needs: authorize/);
   assert.match(snapshot, /environment: production/);
   assert.match(snapshot, /verify-release-source.mjs/);
