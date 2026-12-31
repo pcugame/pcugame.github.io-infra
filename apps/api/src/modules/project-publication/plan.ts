@@ -144,7 +144,9 @@ export function createProjectPublicationPlan(input: {
 			});
 			return { ...object, objectKey: targetObjectKey, etag: null };
 		});
-		const publicManifest: WebglPublishedObjectManifest = { version: 1, objects: publicObjects };
+		const publicManifest: WebglPublishedObjectManifest = {
+			version: 1, objects: publicObjects, ...(stagingManifest.generalWeb ? { generalWeb: true } : {}),
+		};
 		assertWebglPublishedObjectManifest(publicManifest, deployment.publicPrefix, deployment.entryObjectKey);
 		webglDeployments.push({
 			id: deployment.id,

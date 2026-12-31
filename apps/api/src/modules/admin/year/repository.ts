@@ -210,7 +210,7 @@ export function createExhibitionRepository(
 			];
 			await queueDurableDeletions(tx, targets);
 			for (const upload of canonicalActiveUploads) {
-				if (!upload.objectKey || !upload.uploadId || !['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING'].includes(upload.state)) continue;
+				if (!upload.objectKey || !upload.uploadId || !['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING', 'AWAITING_REVIEW'].includes(upload.state)) continue;
 				await queueMultipartAbortTask(tx, {
 					bucket: upload.bucket,
 					storageKey: upload.objectKey,

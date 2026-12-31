@@ -1,3 +1,5 @@
+import { UppyFileInput } from '../../../components/common/UppyPicker';
+import { useConfirmation } from '../../../components/ui/useConfirmation';
 import { AwardColorEditor } from './AwardColorEditor';
 import { awardStyle, awardTone } from '../../../components/project/awardTone';
 import { matchesSearch } from '../../../lib/utils/search';
@@ -283,6 +285,7 @@ function AwardCard({
 	onToggle,
 }: CardProps) {
 	const panelId = useId();
+	const { requestConfirmation, confirmation } = useConfirmation();
 	const [uploadOpen, setUploadOpen] = useState(false);
 	const [iconMode, setIconMode] = useState<'laurel' | 'photo'>(award.builtinKey ? 'laurel' : 'photo');
 	const [uploadFiles, setUploadFiles] = useState<File[]>([]);
@@ -300,6 +303,7 @@ function AwardCard({
 		.map((p) => p.title);
 	return (
 		<li className={`award-card${expanded ? ' award-card--expanded' : ''}`}>
+			{confirmation}
 			<div className="award-card__header">
 				<span className="award-card__rank" aria-label={`${index + 1}순위`}>
 					{String(index + 1).padStart(2, '0')}
@@ -372,7 +376,11 @@ function AwardCard({
 									<span>{asset.name}</span>
 								</Button>
 								<Button className="award-card__photo-delete" variant="secondary" size="small" aria-label={`${asset.name} 삭제`} disabled={busy || uploadActive || state.items.some(item => item.assetId === asset.id)} onClick={() => {
-									if (window.confirm('이 이미지를 삭제하시겠습니까?')) void save(() => awardApi.deleteImage(exhibitionId, state.version, asset.id));
+									requestConfirmation({
+										title: '이 이미지를 삭제하시겠습니까?', description: asset.name,
+										action: '이미지 삭제', destructive: true,
+										onConfirm: () => void save(() => awardApi.deleteImage(exhibitionId, state.version, asset.id)),
+									});
 								}}><span aria-hidden="true">×</span></Button>
 							</div>
 						))}
@@ -406,20 +414,17 @@ function AwardCard({
 					</>
 				}
 			>
-				<input
+				<UppyFileInput
 					ref={imageInput}
-					type="file"
+					disabled={uploadActive || busy}
 					accept="image/png,image/webp,image/jpeg"
 					hidden
 					aria-label={`${award.name} 이미지 파일`}
-					onChange={(event) => {
-						const files = Array.from(event.target.files ?? []);
-						if (!files.length) return;
+					onFiles={files => {
 						setUploadFiles(files);
 						setUploadAttempt((value) => value + 1);
 						setUploadActive(true);
 						setUploadOpen(true);
-						event.target.value = '';
 					}}
 				/>
 				<div className="award-upload-popup">
@@ -488,6 +493,7 @@ function AwardNameEditor({ exhibitionId, state, award, save, busy }: Pick<CardPr
 	};
 	return <div className="award-card__name-editor">
 		<TextField label={<span className="sr-only">상 이름</span>} value={name} maxLength={100} autoFocus disabled={busy}
+			data-dialog-escape="local"
 			onChange={event => setName(event.target.value)}
 			onKeyDown={event => {
 				if (event.nativeEvent.isComposing) return;
@@ -504,6 +510,7 @@ function AwardRecipientsEditor({
 	award,
 	save,
 }: Pick<CardProps, 'exhibitionId' | 'state' | 'award' | 'save'>) {
+	const { requestConfirmation, confirmation } = useConfirmation();
 	const [selected, setSelected] = useState(award.projectIds);
 	const [search, setSearch] = useState('');
 	const [page, setPage] = useState(0);
@@ -514,6 +521,7 @@ function AwardRecipientsEditor({
 	);
 	return (
 		<div className="award-card__recipients-editor">
+			{confirmation}
 			<div className="award-card__selection">
 				<div className="award-settings__heading">
 					<h4>수상작 선택</h4>
@@ -624,14 +632,12 @@ function AwardRecipientsEditor({
 					size="small"
 					variant="danger"
 					onClick={() => {
-						if (
-							window.confirm(
-								`${award.name}을 삭제하면 ${award.projectIds.length}개 작품의 수상 연결이 해제됩니다. 삭제하시겠습니까?`,
-							)
-						)
-							void save(() =>
-								awardApi.remove(exhibitionId, state.version, award.id),
-							);
+						requestConfirmation({
+							title: `${award.name}을 삭제하시겠습니까?`,
+							description: `${award.projectIds.length}개 작품의 수상 연결이 해제됩니다.`,
+							action: '상 삭제', destructive: true,
+							onConfirm: () => void save(() => awardApi.remove(exhibitionId, state.version, award.id)),
+						});
 					}}
 				>
 					상 삭제

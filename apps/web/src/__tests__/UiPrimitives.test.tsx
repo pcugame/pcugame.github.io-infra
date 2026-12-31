@@ -9,6 +9,22 @@ import { DialogFrame, ProgressBar, Button, CheckboxField, FormSection, SelectFie
 afterEach(cleanup);
 
 describe('UI primitives', () => {
+  it('leaves Escape to fields that reset an edit inside a dialog', () => {
+    const close = vi.fn();
+    const reset = vi.fn();
+    render(
+      <DialogFrame aria-label="Editor" onClose={close}>
+        <TextField label="Award" data-dialog-escape="local" onKeyDown={reset} />
+        <TextField label="Other" />
+      </DialogFrame>,
+    );
+    fireEvent.keyDown(screen.getByLabelText('Award'), { key: 'Escape' });
+    expect(reset).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByLabelText('Other'), { key: 'Escape' });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it('defaults buttons to a non-submitting native button and supports explicit submit, refs and disabled', () => {
     const onSubmit = vi.fn((event: FormEvent<HTMLFormElement>) => event.preventDefault());
     const onClick = vi.fn();
@@ -136,26 +152,28 @@ describe('UI primitives', () => {
 });
 
 
-describe('native presentation primitives', () => {
-  it('forwards dialog refs and cancellation policy, keeping unsaved input mounted when closed', () => {
-    const ref = createRef<HTMLDialogElement>();
-    const cancel = vi.fn((event: React.SyntheticEvent) => event.preventDefault());
+describe('presentation primitives', () => {
+  it('forwards panel refs and Escape policy, keeping the same unsaved input mounted when closed', () => {
+    const ref = createRef<HTMLDivElement>();
+    const cancel = vi.fn((event: KeyboardEvent) => event.preventDefault());
     const close = vi.fn();
-    const view = (open: boolean) => <DialogFrame open={open} ref={ref} aria-label="Settings" onCancel={cancel} onClose={close}>
+    const view = (open: boolean, locked = false) => <DialogFrame keepMounted open={open} ref={ref} aria-label="Settings" onEscapeKeyDown={locked ? cancel : undefined} onClose={close}>
       <TextField label="Draft" defaultValue="original" />
     </DialogFrame>;
-    const { rerender } = render(view(true));
+    const { rerender } = render(view(true, true));
     const input = screen.getByLabelText('Draft') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'unsaved' } });
     expect(ref.current).toBe(screen.getByRole('dialog', { name: 'Settings' }));
-    const event = new Event('cancel', { cancelable: true });
-    fireEvent(ref.current!, event);
+    fireEvent.keyDown(input, { key: 'Escape' });
     expect(cancel).toHaveBeenCalledOnce();
-    expect(event.defaultPrevented).toBe(true);
-    fireEvent(ref.current!, new Event('close'));
+    expect(close).not.toHaveBeenCalled();
+    rerender(view(true));
+    fireEvent.keyDown(input, { key: 'Escape' });
     expect(close).toHaveBeenCalledOnce();
     rerender(view(false));
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.body.hasAttribute('data-scroll-locked')).toBe(false);
+    expect(fireEvent.keyDown(document, { key: 'Escape' })).toBe(true);
     expect(input.isConnected).toBe(true);
     rerender(view(true));
     expect(screen.getByLabelText('Draft')).toBe(input);

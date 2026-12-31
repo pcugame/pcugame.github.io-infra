@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 import type {
 	DirectAssetUploadCreation,
 	DirectAssetUploadCreationLookup,
-	DirectGameUploadCompleteRequest,
-	DirectGameUploadCreateSessionRequest,
-	DirectGameUploadPartUrlsRequest,
-	DirectGameUploadPartUrlsResponse,
-	DirectUploadSourceIdentity,
+	DirectAssetUploadCompleteRequest,
+	DirectAssetUploadCompletionResponse,
+	DirectAssetUploadCreateRequest,
+	DirectAssetUploadPartUrlsRequest,
+	DirectAssetUploadPartUrlsResponse,
 } from '@pcu/contracts';
 import { DIRECT_UPLOAD_PART_CAPABILITY_BATCH_MAX } from '@pcu/contracts';
 import { AppError, badRequest, conflict, operationInProgress } from '../../shared/errors.js';
@@ -20,7 +20,6 @@ import {
 import type { AssetUploadSessionRecord, AssetUploadRepository, DirectAssetUploadKind, DirectAssetUploadOwner, DirectMultipartControlStorage, DirectPartSigner } from './ports.js';
 
 const COMPLETION_LEASE_MS = 120_000;
-type DirectCreateBody = DirectGameUploadCreateSessionRequest;
 
 function verifyingCompletionResult(
 	sessionId: string,
@@ -40,17 +39,26 @@ function verifyingCompletionResult(
 	};
 }
 
+function ownerForSession(session: AssetUploadSessionRecord): DirectAssetUploadOwner {
+	if (session.projectId !== null) return { type: 'PROJECT', id: session.projectId };
+	if (session.exhibitionId !== null) return { type: 'EXHIBITION', id: session.exhibitionId };
+	throw new Error('Upload session has no domain owner');
+}
+
 function sessionResult(session: AssetUploadSessionRecord, parts: Awaited<ReturnType<DirectMultipartControlStorage['listParts']>>) {
-	const owner: DirectAssetUploadOwner = session.projectId !== null
-		? { type: 'PROJECT', id: session.projectId }
-		: { type: 'EXHIBITION', id: session.exhibitionId! };
+	const review = session.buildReviews?.find(row => row.generation === session.generation);
 	return {
 		sessionId: session.id,
 		...(session.projectId !== null ? { projectId: session.projectId } : {}),
 		...(session.exhibitionId !== null ? { exhibitionId: session.exhibitionId } : {}),
-		owner,
+		owner: ownerForSession(session),
 		kind: session.kind,
 		state: session.state,
+		...(review ? { review: {
+			id: review.id,
+			decision: review.decision,
+			reason: review.decision === 'REJECTED' ? review.reason : null,
+		} } : {}),
 		generation: session.generation,
 		originalName: session.originalName,
 		totalBytes: Number(session.totalBytes),
@@ -67,7 +75,7 @@ function creationResult(session: AssetUploadSessionRecord): DirectAssetUploadCre
 	return {
 		...(session.clientUploadId ? { clientUploadId: session.clientUploadId } : {}),
 		sessionId: session.id,
-		owner: session.projectId !== null ? { type: 'PROJECT', id: session.projectId } : { type: 'EXHIBITION', id: session.exhibitionId! },
+		owner: ownerForSession(session),
 		kind: session.kind, state: session.state, generation: session.generation,
 		partSizeBytes: session.partSizeBytes, totalParts: session.totalParts,
 		expiresAt: session.expiresAt.toISOString(),
@@ -94,7 +102,7 @@ export function createAssetUploadService(deps: {
 		partUrlTtlSeconds: number;
 		/** Extra session-lifetime capabilities allowed after the first totalParts. */
 		partUrlRefreshMax: number;
-		maxBytesFor(actor: { id: number; role: string }, kind: DirectAssetUploadKind): number;
+		maxBytesFor(actor: { id: number; role: string }, kind: DirectAssetUploadKind): number | Promise<number>;
 	};
 	authorizeProjectWrite(actor: { id: number; role: string }, projectId: number): Promise<{ exhibitionId: number; status: string }>;
 	authorizeExhibitionWrite?(actor: { id: number; role: string }, exhibitionId: number): Promise<void>;
@@ -108,11 +116,6 @@ export function createAssetUploadService(deps: {
 		if (!deps.authorizeExhibitionWrite) throw badRequest('Exhibition direct upload is not enabled');
 		await deps.authorizeExhibitionWrite(actor, owner.id);
 	}
-	function ownerForSession(session: AssetUploadSessionRecord): DirectAssetUploadOwner {
-		if (session.projectId !== null) return { type: 'PROJECT', id: session.projectId };
-		if (session.exhibitionId !== null) return { type: 'EXHIBITION', id: session.exhibitionId };
-		throw new Error('Upload session has no domain owner');
-	}
 	async function loadOwned(sessionId: string, actor: { id: number; role: string }): Promise<AssetUploadSessionRecord> {
 		const session = await deps.repository.findById(sessionId);
 		if (!session) throw badRequest('Upload session not found');
@@ -123,13 +126,15 @@ export function createAssetUploadService(deps: {
 		sessionId: string,
 		generation: number,
 		fallbackSize: number,
-	) {
+	): Promise<DirectAssetUploadCompletionResponse> {
 		const durable = await deps.repository.findById(sessionId);
 		if (!durable || durable.generation !== generation) {
 			throw conflict('Upload completion lease was lost');
 		}
-		if (!['VERIFYING', 'READY', 'REJECTED', 'CANCELLED', 'EXPIRED'].includes(durable.state)) {
-			throw conflict('Upload completion lease was lost');
+		// A recovery worker can finish before this request observes its lost claim.
+		// A repeated completion observes the same durable result, including operator review.
+		if (durable.state !== 'VERIFYING' && durable.state !== 'AWAITING_REVIEW' && durable.state !== 'READY') {
+			throw conflict('Upload session cannot be completed');
 		}
 		return {
 			status: durable.state,
@@ -140,16 +145,18 @@ export function createAssetUploadService(deps: {
 				: fallbackSize,
 		};
 	}
-	async function createSession(
-		kind: DirectAssetUploadKind,
-		actor: { id: number; role: string },
-		owner: DirectAssetUploadOwner,
-		body: DirectCreateBody,
-	) {
+	async function createSession(actor: { id: number; role: string }, body: DirectAssetUploadCreateRequest) {
+		const { owner, kind } = body;
 		await authorizeOwnerWrite(actor, owner);
+		if (owner.type === 'EXHIBITION') {
+			if ((kind !== 'IMAGE' && kind !== 'POSTER') || body.submissionItem) throw badRequest('Invalid exhibition upload');
+			if (kind === 'IMAGE' && !['image/png', 'image/webp', 'image/jpeg'].includes(body.declaredMimeType ?? '')) {
+				throw badRequest('PNG, WebP, JPEG 이미지만 지원합니다.');
+			}
+		}
 		if (body.voteId && (kind !== 'POSTER' || owner.type !== 'EXHIBITION' || !['ADMIN', 'OPERATOR'].includes(actor.role))) throw badRequest('Invalid voting poster upload');
 		await deps.repository.expireStaleAllocations(owner);
-		const maxBytes = deps.config.maxBytesFor(actor, kind);
+		const maxBytes = await deps.config.maxBytesFor(actor, kind);
 		if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new Error(`Direct ${kind} upload policy is invalid`);
 		if (!Number.isSafeInteger(body.totalBytes) || body.totalBytes < 1 || body.totalBytes > maxBytes) throw badRequest(`Invalid ${kind} upload size`);
 		assertValidUploadFilename(body.originalName);
@@ -160,33 +167,33 @@ export function createAssetUploadService(deps: {
 		let session: AssetUploadSessionRecord;
 		try {
 			session = await deps.repository.createAllocating({
-			id,
-			clientUploadId: body.clientUploadId ?? null,
-			createRequestHash: body.clientUploadId ? createHash('sha256').update(JSON.stringify({
-				owner, kind, voteId: body.voteId ?? null,
-				originalName: body.originalName, totalBytes: body.totalBytes,
-				declaredMimeType: body.declaredMimeType ?? (kind === 'GAME' || kind === 'WEBGL' ? 'application/zip' : ''),
+				id,
+				clientUploadId: body.clientUploadId,
+				createRequestHash: createHash('sha256').update(JSON.stringify({
+					owner, kind, voteId: body.voteId ?? null,
+					originalName: body.originalName, totalBytes: body.totalBytes,
+					declaredMimeType: body.declaredMimeType ?? (kind === 'GAME' || kind === 'WEBGL' ? 'application/zip' : ''),
+					sourceIdentityAlgorithm: identity.algorithm, sourceIdentity: identity.identity,
+					sourceIdentityBlockSizeBytes: identity.blockSizeBytes,
+					sourceIdentityBlockDigests: body.sourceIdentityBlockDigests,
+					submissionItem: body.submissionItem ? { id: body.submissionItem.id, clientToken: body.submissionItem.clientToken } : null,
+				})).digest('hex'),
+				voteId: body.voteId ?? null,
+				projectId: owner.type === 'PROJECT' ? owner.id : null,
+				exhibitionId: owner.type === 'EXHIBITION' ? owner.id : null,
+				userId: actor.id, kind, originalName: body.originalName,
+				actorRole: actor.role,
+				// Browser MIME is advisory.  Workers derive the trusted type from the
+				// completed bytes after Garage multipart completion.
+				declaredMimeType: body.declaredMimeType?.slice(0, 255) ?? (kind === 'GAME' || kind === 'WEBGL' ? 'application/zip' : ''), totalBytes: BigInt(body.totalBytes),
+				partSizeBytes: deps.config.partSizeBytes, totalParts, bucket: deps.config.bucket,
+				objectKey: `protected/uploads/${id}/1/source.${sourceExtension(kind)}`, generation: 1,
 				sourceIdentityAlgorithm: identity.algorithm, sourceIdentity: identity.identity,
 				sourceIdentityBlockSizeBytes: identity.blockSizeBytes,
-				sourceIdentityBlockDigests: body.sourceIdentityBlockDigests,
-				submissionItem: body.submissionItem ? { id: body.submissionItem.id, clientToken: body.submissionItem.clientToken } : null,
-			})).digest('hex') : null,
-			voteId: body.voteId ?? null,
-			projectId: owner.type === 'PROJECT' ? owner.id : null,
-			exhibitionId: owner.type === 'EXHIBITION' ? owner.id : null,
-			userId: actor.id, kind, originalName: body.originalName,
-			actorRole: actor.role,
-			// Browser MIME is advisory.  Workers derive the trusted type from the
-			// completed bytes after Garage multipart completion.
-			declaredMimeType: body.declaredMimeType?.slice(0, 255) ?? (kind === 'GAME' || kind === 'WEBGL' ? 'application/zip' : ''), totalBytes: BigInt(body.totalBytes),
-			partSizeBytes: deps.config.partSizeBytes, totalParts, bucket: deps.config.bucket,
-			objectKey: `protected/uploads/${id}/1/source.${sourceExtension(kind)}`, generation: 1,
-			sourceIdentityAlgorithm: identity.algorithm, sourceIdentity: identity.identity,
-			sourceIdentityBlockSizeBytes: identity.blockSizeBytes,
-			sourceIdentityBlockManifest: encodePersistedSourceIdentityManifest(identity.manifest),
-			expiresAt: new Date(deps.clock.now().getTime() + deps.config.sessionTtlMs),
-			submissionItemId: body.submissionItem?.id ?? null,
-			...(body.submissionItem ? { submissionClientToken: body.submissionItem.clientToken } : {}),
+				sourceIdentityBlockManifest: encodePersistedSourceIdentityManifest(identity.manifest),
+				expiresAt: new Date(deps.clock.now().getTime() + deps.config.sessionTtlMs),
+				submissionItemId: body.submissionItem?.id ?? null,
+				...(body.submissionItem ? { submissionClientToken: body.submissionItem.clientToken } : {}),
 			});
 		} catch (error) {
 			if (error instanceof Error && error.message.startsWith('PROJECT_SUBMISSION_ITEM_')) {
@@ -225,43 +232,9 @@ export function createAssetUploadService(deps: {
 			await authorizeOwnerWrite(actor, ownerForSession(session));
 			return { status: 'OBSERVED', session: creationResult(session) };
 		},
-		async createGameSession(actor: { id: number; role: string }, projectId: number, body: DirectCreateBody) {
-			return createSession('GAME', actor, { type: 'PROJECT', id: projectId }, body);
-		},
+		createSession,
 
-		async createWebglSession(actor: { id: number; role: string }, projectId: number, body: DirectCreateBody) {
-			return createSession('WEBGL', actor, { type: 'PROJECT', id: projectId }, body);
-		},
-
-		async createVideoSession(actor: { id: number; role: string }, projectId: number, body: DirectCreateBody) {
-			return createSession('VIDEO', actor, { type: 'PROJECT', id: projectId }, body);
-		},
-
-		async createDocumentSession(actor: { id: number; role: string }, projectId: number, body: DirectCreateBody) {
-			return createSession('DOCUMENT', actor, { type: 'PROJECT', id: projectId }, body);
-		},
-		async createAttachmentSession(actor: { id: number; role: string }, projectId: number, body: DirectCreateBody) {
-			return createSession('ATTACHMENT', actor, { type: 'PROJECT', id: projectId }, body);
-		},
-
-		async createImageSession(actor: { id: number; role: string }, projectId: number, body: DirectCreateBody) {
-			return createSession('IMAGE', actor, { type: 'PROJECT', id: projectId }, body);
-		},
-
-		async createProjectPosterSession(actor: { id: number; role: string }, projectId: number, body: DirectCreateBody) {
-			return createSession('POSTER', actor, { type: 'PROJECT', id: projectId }, body);
-		},
-
-		async createExhibitionImageSession(actor: { id: number; role: string }, exhibitionId: number, body: DirectCreateBody) {
-			if (!['image/png', 'image/webp', 'image/jpeg'].includes(body.declaredMimeType ?? '')) throw badRequest('PNG, WebP, JPEG 이미지만 지원합니다.');
-			return createSession('IMAGE', actor, { type: 'EXHIBITION', id: exhibitionId }, body);
-		},
-
-		async createExhibitionPosterSession(actor: { id: number; role: string }, exhibitionId: number, body: DirectCreateBody) {
-			return createSession('POSTER', actor, { type: 'EXHIBITION', id: exhibitionId }, body);
-		},
-
-		async signParts(actor: { id: number; role: string }, sessionId: string, body: DirectGameUploadPartUrlsRequest): Promise<DirectGameUploadPartUrlsResponse> {
+		async signParts(actor: { id: number; role: string }, sessionId: string, body: DirectAssetUploadPartUrlsRequest): Promise<DirectAssetUploadPartUrlsResponse> {
 			if (body.parts.length < 1 || body.parts.length > DIRECT_UPLOAD_PART_CAPABILITY_BATCH_MAX) {
 				throw badRequest(`Between 1 and ${DIRECT_UPLOAD_PART_CAPABILITY_BATCH_MAX} parts are required`);
 			}
@@ -310,10 +283,10 @@ export function createAssetUploadService(deps: {
 			deps.wakeMaintenance();
 		},
 
-		async complete(actor: { id: number; role: string }, sessionId: string, body: DirectGameUploadCompleteRequest) {
+		async complete(actor: { id: number; role: string }, sessionId: string, body: DirectAssetUploadCompleteRequest): Promise<DirectAssetUploadCompletionResponse> {
 			const session = await loadOwned(sessionId, actor);
 			if (session.generation !== body.generation) throw conflict('Upload generation is stale');
-			if (session.state === 'VERIFYING' || session.state === 'READY') return { status: session.state, sessionId: session.id, generation: session.generation, sizeBytes: Number(session.totalBytes) };
+			if (session.state === 'VERIFYING' || session.state === 'AWAITING_REVIEW' || session.state === 'READY') return { status: session.state, sessionId: session.id, generation: session.generation, sizeBytes: Number(session.totalBytes) };
 			if (session.state === 'COMPLETING') throw operationInProgress('Upload completion is already in progress');
 			if (session.state !== 'UPLOADING' || !session.uploadId) throw conflict('Upload session cannot be completed');
 			const submitted = validateSubmittedCompletionParts(body, session.totalParts);

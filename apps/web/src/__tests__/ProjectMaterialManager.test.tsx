@@ -1,5 +1,5 @@
 /* @vitest-environment jsdom */
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ProjectMaterialManager, MaterialUploadSummary } from '../components/project/editor/ProjectMaterialManager';
 import { materialGroups } from '../components/project/editor/materialGroups';
@@ -26,21 +26,25 @@ it('keeps every panel mounted, supports arrow keys, and only selects a processin
  fireEvent.keyDown(tab('동영상'), { key: 'Home' });
  expect((screen.getByLabelText('포스터 초안') as HTMLInputElement).value).toBe('유지할 값');
 });
-it('supports menu navigation, disabled actions, Escape focus restoration, outside clicks and action execution', () => {
+it('supports menu navigation, disabled actions, Escape focus restoration, outside clicks and action execution', async () => {
  const remove = vi.fn();
  render(<MaterialFileRow name="demo.webm" kind="VIDEO" status="재생 가능" actions={[{ label: '영상 다시 변환', onClick: vi.fn(), disabled: true }, { label: '삭제', onClick: remove }, { label: '다른 작업', onClick: vi.fn() }]} />);
  const trigger = screen.getByRole('button', { name: 'demo.webm 더보기' });
- fireEvent.click(trigger);
- expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '삭제' }));
+ fireEvent.keyDown(trigger, { key: 'Enter' });
+ await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '삭제' })));
  fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
- expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '다른 작업' }));
+ await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '다른 작업' })));
  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
- expect(screen.queryByRole('menu')).toBeNull(); expect(document.activeElement).toBe(trigger);
+ expect(screen.queryByRole('menu')).toBeNull(); await waitFor(() => expect(document.activeElement).toBe(trigger));
  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
- fireEvent.pointerDown(document.body);
- expect(screen.queryByRole('menu')).toBeNull();
- fireEvent.click(trigger); fireEvent.click(screen.getByRole('menuitem', { name: '삭제' }));
- expect(remove).toHaveBeenCalledOnce(); expect(document.activeElement).toBe(trigger);
+ await screen.findByRole('menu');
+ // Radix starts listening on the next task so the opening pointer can't close the menu.
+ await new Promise(resolve => setTimeout(resolve, 0));
+ fireEvent.pointerDown(document.body, { button: 0, pointerType: 'mouse' });
+ fireEvent.click(document.body);
+ await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+ fireEvent.keyDown(trigger, { key: 'Enter' }); fireEvent.click(screen.getByRole('menuitem', { name: '삭제' }));
+ expect(remove).toHaveBeenCalledOnce(); await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 it('distinguishes transferred bytes from verification and exposes full names and errors in details', () => {
  const row: FileUploadRowState = { id: 'one', owner: { type: 'PROJECT', id: 1 }, kind: 'VIDEO', name: '긴_파일.webm', size: 1024, phase: 'verifying' };

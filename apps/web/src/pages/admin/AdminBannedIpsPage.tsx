@@ -1,3 +1,4 @@
+import { useConfirmation } from '../../components/ui/useConfirmation';
 import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { adminBannedIpApi, getApiErrorMessage } from '../../lib/api';
@@ -42,11 +43,22 @@ export default function AdminBannedIpsPage() {
     },
   });
 
+  const { requestConfirmation, confirmation } = useConfirmation();
   const handleCreate = () => {
     if (!normalizedIp.value || !reason.trim()) return;
-    if (window.confirm(`보호 자산 다운로드에 ${normalizedIp.value} 대역을 차단하시겠습니까?`)) {
-      createMutation.mutate({ ip: normalizedIp.value, reason: reason.trim() });
-    }
+    const ip = normalizedIp.value;
+    requestConfirmation({
+      title: `보호 자산 다운로드에 ${ip} 대역을 차단하시겠습니까?`,
+      description: reason.trim(), action: '차단', destructive: true,
+      onConfirm: () => createMutation.mutate({ ip, reason: reason.trim() }),
+    });
+  };
+  const askUnban = (item: BannedIpItem) => {
+    requestConfirmation({
+      title: `${item.ip} 차단을 해제하시겠습니까?`,
+      description: '이 대역에 적용된 보호 자산 다운로드 차단을 해제합니다.',
+      action: '차단 해제', onConfirm: () => unbanMutation.mutate(item.id),
+    });
   };
 
   if (isLoading) return <LoadingSpinner />;
@@ -56,6 +68,7 @@ export default function AdminBannedIpsPage() {
 
   return (
     <div className="admin-banned-ips-page">
+      {confirmation}
       <div className="admin-page-header">
         <div className="admin-page-header__text">
           <span className="admin-page-header__eyebrow">IP Management</span>
@@ -128,11 +141,7 @@ export default function AdminBannedIpsPage() {
                     </td>
                     <td>{item.active && <Button
                         size="small" variant="secondary"
-                        onClick={() => {
-                          if (confirm(`${item.ip} 차단을 해제하시겠습니까?`)) {
-                            unbanMutation.mutate(item.id);
-                          }
-                        }}
+                        onClick={() => askUnban(item)}
                         disabled={unbanMutation.isPending}
                       >
                         차단 해제
@@ -162,11 +171,7 @@ export default function AdminBannedIpsPage() {
                 {item.active && <div style={{ marginTop: '0.5rem' }}>
                   <Button
                     size="small" variant="secondary"
-                    onClick={() => {
-                      if (confirm(`${item.ip} 차단을 해제하시겠습니까?`)) {
-                        unbanMutation.mutate(item.id);
-                      }
-                    }}
+                    onClick={() => askUnban(item)}
                     disabled={unbanMutation.isPending}
                   >
                     차단 해제

@@ -50,12 +50,16 @@ try {
         ${['neutral', 'info', 'success', 'warning', 'danger'].map(tone => `<span class="status-badge status-badge--${tone}">${tone}</span>`).join('')}
         <p class="preserve-lines" id="multiline">Line one\nLine two</p><fieldset class="form-section form-section--plain" id="plain"><legend>Plain section</legend>
           <input class="form-control" value="Draft" aria-label="Plain input"></fieldset>
-          <dialog class="dialog-frame dialog-frame--sm" aria-label="Upload" id="dialog">
+          <template id="dialog-markup">
+          <div class="dialog-overlay" data-state="open">
+          <div class="dialog-frame dialog-frame--sm" role="dialog" aria-modal="true" aria-label="Upload" id="dialog">
             <header class="dialog-frame__header"><h2>Upload</h2></header>
             <div class="dialog-frame__body"><progress class="progress-bar progress-bar--sm" aria-label="Unknown"></progress>
             <progress class="progress-bar" value="0" max="100" aria-label="Zero"></progress></div>
             <footer class="dialog-frame__footer"><button>Close</button></footer>
-          </dialog>
+          </div>
+          </div>
+          </template>
         </main></body></html>`);
       await page.waitForFunction(() => getComputedStyle(document.querySelector('.form-section')).borderRadius === '12px');
       const styles = await page.evaluate(() => {
@@ -115,7 +119,9 @@ try {
       });
       assert.deepEqual(plain, { border: '0px', padding: '0px', background: 'rgba(0, 0, 0, 0)', shadow: 'none' });
       assert.equal(await page.locator('#dialog').isVisible(), false);
-      await page.locator('#dialog').evaluate(el => el.showModal());
+      // Only check the portalled markup here. material-manager.browser.mjs
+      // exercises Escape and focus restoration against the live Radix layers.
+      await page.locator('#dialog-markup').evaluate(template => document.body.append(template.content.cloneNode(true)));
       const dialog = await page.locator('#dialog').evaluate(el => {
         const style = getComputedStyle(el);
         return { display: style.display, width: el.getBoundingClientRect().width, overflow: el.scrollWidth > el.clientWidth,
@@ -127,7 +133,7 @@ try {
       assert.equal(dialog.overflow, false);
       assert.equal(dialog.headerPadding, width === 390 ? '16px' : '25px');
       assert.deepEqual(dialog.positions, [-1, 0]);
-      await page.keyboard.press('Escape');
+      await page.locator('.dialog-overlay').evaluate(overlay => overlay.remove());
       assert.equal(await page.locator('#dialog').isVisible(), false);
       console.log(`PASS shared form/dialog/progress CSS: ${width}px ${theme}`);
       await page.close();

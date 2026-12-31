@@ -5,7 +5,7 @@ setupFileIdentityEnvironment();
 import { resetDirectUploadTasksForTests } from '../lib/upload/directUploadTask';
 afterEach(resetDirectUploadTasksForTests);
 
-import type { DirectGameUploadCompletionResponse } from '../contracts';
+import type { DirectAssetUploadCompletionResponse } from '../contracts';
 import { StrictMode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -45,7 +45,7 @@ describe.each(['GAME', 'WEBGL'] as const)('%s shared session ownership', kind =>
 	}
 
 	it('waits for late creation and DELETE, preserving the bare locator and suppressing late completion', async () => {
-		const upload = deferred<DirectGameUploadCompletionResponse>();
+		const upload = deferred<DirectAssetUploadCompletionResponse>();
 		const deletion = deferred<void>();
 		let options!: Options;
 		api.upload.mockImplementation((_owner, _file, _kind, _progress, next) => { options = next; return upload.promise; });
@@ -58,7 +58,7 @@ describe.each(['GAME', 'WEBGL'] as const)('%s shared session ownership', kind =>
 		fireEvent.click(screen.getByRole('button', { name: '업로드 시작' }));
 		expect(api.upload).toHaveBeenCalledOnce();
 		expect(cancelled).not.toHaveBeenCalled();
-		await act(async () => { options.onSession?.(session); upload.resolve({ ...session, status: 'READY', sizeBytes: file.size } satisfies DirectGameUploadCompletionResponse); });
+		await act(async () => { options.onSession?.(session); upload.resolve({ ...session, status: 'READY', sizeBytes: file.size } satisfies DirectAssetUploadCompletionResponse); });
 		expect(JSON.parse(window.sessionStorage.getItem(storageKey)!)).toEqual(session);
 		expect(api.cancel).toHaveBeenCalledExactlyOnceWith(session.sessionId);
 		expect(cancelled).not.toHaveBeenCalled();
@@ -70,14 +70,14 @@ describe.each(['GAME', 'WEBGL'] as const)('%s shared session ownership', kind =>
 	});
 
 	it('retains a late create after unmount without deleting or notifying', async () => {
-		const upload = deferred<DirectGameUploadCompletionResponse>();
+		const upload = deferred<DirectAssetUploadCompletionResponse>();
 		let options!: Options;
 		api.upload.mockImplementation((_owner, _file, _kind, _progress, next) => { options = next; return upload.promise; });
 		const completed = vi.fn();
 		const view = mount(completed);
 		await screen.findByRole('button', { name: '일시 정지' });
 		view.unmount();
-		await act(async () => { options.onSession?.(session); upload.resolve({ ...session, status: 'READY', sizeBytes: file.size } satisfies DirectGameUploadCompletionResponse); });
+		await act(async () => { options.onSession?.(session); upload.resolve({ ...session, status: 'READY', sizeBytes: file.size } satisfies DirectAssetUploadCompletionResponse); });
 		expect(options.signal?.aborted).toBe(true);
 		expect(JSON.parse(window.sessionStorage.getItem(storageKey)!)).toEqual(session);
 		expect(api.cancel).not.toHaveBeenCalled();
@@ -92,7 +92,7 @@ describe.each(['GAME', 'WEBGL'] as const)('%s shared session ownership', kind =>
 			expect(nextKind).toBe(kind);
 			expect(options.resume).toBeUndefined();
 			options.onSession?.(replacement);
-			return { ...replacement, status: 'READY', sizeBytes: file.size } satisfies DirectGameUploadCompletionResponse;
+			return { ...replacement, status: 'READY', sizeBytes: file.size } satisfies DirectAssetUploadCompletionResponse;
 		});
 		api.cancel.mockRejectedValue(new Error('cannot delete'));
 		api.status.mockResolvedValue(status(state));
@@ -107,6 +107,24 @@ describe.each(['GAME', 'WEBGL'] as const)('%s shared session ownership', kind =>
 		fireEvent.click(restart);
 		await waitFor(() => expect(completed).toHaveBeenCalledOnce());
 		expect(api.upload).toHaveBeenCalledTimes(2);
+	});
+
+	it('restores a pending review without a multipart transfer and finishes only after validation', async () => {
+		window.sessionStorage.setItem(storageKey, JSON.stringify({ ...session, ...await createFileSourceIdentity(file) }));
+		const ready = deferred<unknown>();
+		api.status.mockResolvedValue(status('AWAITING_REVIEW'));
+		api.ready.mockReturnValue(ready.promise);
+		const completed = vi.fn();
+		mount(completed);
+		await screen.findByText(/운영자 검토 대기 중/);
+		expect(completed).not.toHaveBeenCalled();
+		expect(window.sessionStorage.getItem(storageKey)).not.toBeNull();
+		act(() => api.ready.mock.calls[0][1].onStatus(status('VERIFYING')));
+		expect(screen.queryByText(/운영자 검토 대기 중/)).toBeNull();
+		await act(async () => { ready.resolve(status('READY')); });
+		await waitFor(() => expect(completed).toHaveBeenCalledOnce());
+		expect(api.upload).not.toHaveBeenCalled();
+		expect(window.sessionStorage.getItem(storageKey)).toBeNull();
 	});
 
 	it('keeps one restored COMPLETING poll across callback changes and reports completion once', async () => {
@@ -139,7 +157,7 @@ describe.each(['GAME', 'WEBGL'] as const)('%s shared session ownership', kind =>
 	});
 
 	it('reports READY from cancellation once without polling or accepting a late upload completion', async () => {
-		const upload = deferred<DirectGameUploadCompletionResponse>();
+		const upload = deferred<DirectAssetUploadCompletionResponse>();
 		api.upload.mockImplementation((_owner, _file, _kind, _progress, options: Options) => {
 			options.onSession?.(session); return upload.promise;
 		});
@@ -150,7 +168,7 @@ describe.each(['GAME', 'WEBGL'] as const)('%s shared session ownership', kind =>
 		mount(completed, cancelled);
 		fireEvent.click(await screen.findByRole('button', { name: '취소 (세션 삭제)' }));
 		await waitFor(() => expect(completed).toHaveBeenCalledOnce());
-		await act(async () => { upload.resolve({ ...session, status: 'READY', sizeBytes: file.size } satisfies DirectGameUploadCompletionResponse); });
+		await act(async () => { upload.resolve({ ...session, status: 'READY', sizeBytes: file.size } satisfies DirectAssetUploadCompletionResponse); });
 		expect(completed).toHaveBeenCalledOnce();
 		expect(cancelled).not.toHaveBeenCalled();
 		expect(api.ready).not.toHaveBeenCalled();

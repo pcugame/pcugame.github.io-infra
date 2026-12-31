@@ -1,3 +1,4 @@
+import { useConfirmation } from '../../../components/ui/useConfirmation';
 import { StatusBadge } from '../../../components/ui';
 import { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
@@ -225,6 +226,7 @@ export function YearPosterControls({
 }) {
 	const qc = useQueryClient();
 	const [notice, setNotice] = useState('');
+	const { requestConfirmation, confirmation } = useConfirmation();
 	const [directUploadBusy, setDirectUploadBusy] = useState(false);
 
 	const invalidate = () => {
@@ -242,13 +244,11 @@ export function YearPosterControls({
 
 	const handleDelete = () => {
 		if (!year.poster) return;
-		if (
-			window.confirm(
-				`${year.title || year.year} 전시회 포스터를 삭제하시겠습니까?`,
-			)
-		) {
-			deletePosterMutation.mutate();
-		}
+		requestConfirmation({
+			title: `${year.title || year.year} 전시회 포스터를 삭제하시겠습니까?`,
+			description: '등록된 포스터가 전시회에서 삭제됩니다.',
+			action: '포스터 삭제', destructive: true, onConfirm: () => deletePosterMutation.mutate(),
+		});
 	};
 
 	const isBusy = directUploadBusy || deletePosterMutation.isPending;
@@ -258,6 +258,7 @@ export function YearPosterControls({
 		<div
 			className={`admin-exhibition-poster${compact ? ' admin-exhibition-poster--compact' : ''}${large ? ' admin-exhibition-poster--editor' : ''}`}
 		>
+			{confirmation}
 			{large ? (
 				<div className="exhibition-poster-stage">
 					<span className="exhibition-poster-stage__label">{year.poster ? '등록된 포스터' : '포스터 미등록'}</span>

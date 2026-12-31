@@ -55,7 +55,7 @@ describe('IMAGE direct upload recovery', () => {
 		const deleteStarted = new Promise<void>((resolve) => { markDeleteStarted = resolve; });
 		const fetchMock = vi.fn(async (request: string | URL | Request, init?: RequestInit) => {
 			const url = String(request);
-			if (url.endsWith('/api/admin/projects/7/direct-image-upload-sessions')) {
+			if (url.endsWith('/api/admin/direct-asset-upload-sessions')) {
 				createBody = JSON.parse(String(init?.body));
 				markCreateStarted();
 				return createResponse;

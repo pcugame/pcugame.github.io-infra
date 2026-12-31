@@ -51,6 +51,14 @@ test('workflow reuse gates only duplicate verification and keeps artifact and ru
   const pr = readFileSync(new URL('../.github/workflows/pr-checks.yml', import.meta.url), 'utf8');
   assert.match(build, /name: Verify API build\s+if: steps\.ci\.outputs\.api != 'true'/);
   assert.match(build, /Verify immutable release artifact from the merged source/);
+  const smoke = build.indexOf('name: Check Unreal inspection in the verified API image');
+  const publish = build.indexOf('name: Publish verified release manifest');
+  assert.ok(smoke > build.indexOf('run: node apps/api/scripts/verify-release-artifact.mjs') && publish > smoke);
+  const check = build.slice(smoke, publish);
+  assert.match(check, /RELEASE_IMAGE: .*@\x24\{\{ steps\.release-image\.outputs\.digest \}\}/);
+  assert.match(check, /docker run --rm -i --pull=never --network none --read-only/);
+  assert.match(check, /--tmpfs \/tmp:rw,noexec,nosuid,nodev/);
+  assert.ok(check.includes('--entrypoint node "$RELEASE_IMAGE" --input-type=module < tools/ue-inspector/image-smoke.mjs'));
   for (const step of ['Test final web', 'Lint final web']) {
     assert.ok(release.includes(`name: ${step}\n        if: \${{ inputs.operation == 'release' && steps.ci.outputs.web != 'true' }}`));
   }

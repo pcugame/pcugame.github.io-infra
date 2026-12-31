@@ -23,7 +23,11 @@ const setup = async () => {
  }));
  const page = await context.newPage();
  page.on('pageerror', error => errors.push(error.message));
- page.on('dialog', dialog => dialog.accept());
+ page.on('dialog', dialog => {
+  if (dialog.type() === 'beforeunload') return dialog.accept();
+  errors.push('Unexpected native ' + dialog.type());
+  return dialog.dismiss();
+ });
  return { context, page };
 };
 async function capture(page, name) {
@@ -33,7 +37,84 @@ async function capture(page, name) {
  assert.equal(overflow, false, `${name}: horizontal overflow`);
  assert.ok(await page.locator('[role=tab][aria-selected=true]').evaluate(tab => { const parent = tab.parentElement.getBoundingClientRect(), selected = tab.getBoundingClientRect(); return selected.left >= parent.left - 1 && selected.right <= parent.right + 1; }), `${name}: selected tab stays visible`);
 }
+async function checkSettingsDialogs() {
+ const { context, page } = await setup();
+ await page.goto(`${origin}/admin/years`);
+ const settings = page.getByRole('button', { name: '설정', exact: true }).first();
+ const panel = page.getByRole('dialog');
+ const focused = locator => locator.evaluate(el => el === document.activeElement);
+ const checkBackdrop = async () => {
+  assert.ok(await page.locator('.dialog-overlay').evaluateAll(layers => layers.length && layers.every(layer => {
+   const bounds = layer.getBoundingClientRect();
+   return bounds.left === 0 && bounds.top === 0 && bounds.right === innerWidth && bounds.bottom === innerHeight;
+  })), 'every active backdrop covers the viewport, including the desktop scrollbar gutter');
+ };
+ await settings.click();
+ await panel.waitFor();
+ await page.waitForFunction(() => document.activeElement.matches('[data-dialog-focus]'));
+ const title = panel.getByLabel('제목', { exact: true });
+ const original = await title.inputValue();
+ const poster = panel.locator('.exhibition-poster-section input[type=file]').first();
+ const uploadOwner = await poster.elementHandle();
+ await title.fill('제출 전 임시 제목');
+ await panel.getByRole('tab', { name: /삭제 관리/ }).click();
+ const remove = panel.getByRole('button', { name: '전시회 삭제', exact: true });
+ await remove.click();
+ const confirm = page.getByRole('alertdialog');
+ await confirm.waitFor();
+ await checkBackdrop();
+ const cancel = confirm.getByRole('button', { name: '취소' });
+ assert.ok(await focused(cancel), 'destructive actions must focus Cancel first');
+ await page.screenshot({ path: `${artifacts}/confirmation-mobile.png` });
+ await page.keyboard.press('Shift+Tab');
+ assert.ok(await focused(confirm.getByRole('button', { name: '전시회 삭제' })), 'focus stays inside the confirmation');
+ await page.keyboard.press('Escape');
+ await confirm.waitFor({ state: 'detached' });
+ await checkBackdrop();
+ await page.waitForFunction(() => document.activeElement.textContent.trim() === '전시회 삭제');
+ assert.ok(await focused(remove), 'Escape returns to the action inside settings');
+ await panel.getByRole('tab', { name: /기본 정보/ }).click();
+ assert.equal(await title.inputValue(), '제출 전 임시 제목');
+ await page.keyboard.press('Escape');
+ await panel.waitFor({ state: 'detached' });
+ await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === '설정' && !document.body.hasAttribute('data-scroll-locked'));
+ assert.ok(await focused(settings), 'closing settings restores the opener');
+ await settings.click();
+ assert.equal(await title.inputValue(), original, 'closing settings discards the uncommitted edit');
+ assert.ok(await poster.evaluate((input, prev) => input === prev, uploadOwner), 'the upload owner survives closing settings');
+ await page.screenshot({ path: `${artifacts}/settings-mobile.png` });
+ await page.mouse.click(2, 2);
+ await panel.waitFor({ state: 'detached' });
+ await settings.click();
+ await title.fill('전시회 저장 검증');
+ await panel.getByRole('button', { name: '설정 저장', exact: true }).click();
+ await page.getByText('전시회 설정이 저장되었습니다.', { exact: true }).waitFor();
+ await panel.waitFor({ state: 'detached' });
+ await context.close();
+}
+async function checkGalleryDialogs() {
+ const { context, page } = await setup();
+ await page.goto(`${origin}/exhibitions/1`);
+ const card = page.locator('.archive-card').filter({ has: page.locator('img') }).first();
+ await card.press('Enter');
+ const project = page.locator('.modal-panel--project[role=dialog]');
+ const zoom = project.getByRole('button', { name: '확대해서 보기' });
+ await zoom.click();
+ const lightbox = page.getByRole('dialog', { name: '이미지 확대' });
+ await lightbox.waitFor();
+ await page.keyboard.press('Escape');
+ await lightbox.waitFor({ state: 'detached' });
+ await page.waitForFunction(() => document.activeElement.classList.contains('modal-visual__zoom'));
+ assert.ok(await zoom.evaluate(button => button === document.activeElement), 'zoom returns to the project');
+ await page.keyboard.press('Escape');
+ await project.waitFor({ state: 'detached' });
+ await page.waitForFunction(() => document.activeElement.classList.contains('archive-card') && !document.body.hasAttribute('data-scroll-locked'));
+ assert.ok(await card.evaluate(button => button === document.activeElement), 'dismissal restores the selected card');
+ await context.close();
+}
 try {
+ await checkSettingsDialogs();
+ await checkGalleryDialogs();
  const { context, page } = await setup();
  await page.goto(`${origin}/admin/projects/1/edit`);
  await stage(page, '파일 업로드'); await tab(page, '동영상').click();
@@ -59,7 +140,7 @@ try {
  await tab(page, '웹 빌드').click();
  await page.locator('[data-phase="verifying"]').waitFor({ state: 'attached', timeout: 30000 });
  assert.equal(await tab(page, '웹 빌드').getAttribute('aria-selected'), 'true');
- assert.equal(await page.locator('dialog[open]').count(), 0);
+ assert.equal(await page.getByRole('dialog').count(), 0);
  await page.evaluate(async () => { const mock = await import('/src/lib/api/mock/transport.ts'); await mock.setMockControls({ worker: 'fail', delayMs: 0 }); });
  await page.getByRole('button', { name: '실패 파일 보기' }).waitFor({ timeout: 30000 });
  assert.equal(await tab(page, '웹 빌드').getAttribute('aria-selected'), 'true');
@@ -98,15 +179,35 @@ try {
   await page.getByLabel('이름', { exact: true }).fill('테스트학생'); await page.getByLabel('학번', { exact: true }).fill('20260001');
   await stage(page, '파일 업로드'); assert.equal(await tab(page, '포스터').getAttribute('aria-selected'), 'true');
   await capture(page, `new-empty-${role}`);
+  if (role === 'owner') {
+   await page.locator('.material-manager').screenshot({ path: `${artifacts}/uppy-picker.png` });
+  }
   await tab(page, '기타 자료').click();
-  await page.locator('[data-file-group="materials"] input').setInputFiles({ name: 'registration.txt', mimeType: 'text/plain', buffer: Buffer.from('registration') });
+  const target = page.locator('[data-file-group="materials"]');
+  if (role === 'ADMIN') {
+   const chooser = page.waitForEvent('filechooser');
+   await target.getByRole('button', { name: '기타 자료 파일 선택' }).click();
+   await (await chooser).setFiles({ name: 'registration.txt', mimeType: 'text/plain', buffer: Buffer.from('registration') });
+  } else {
+   const dataTransfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(['registration'], 'registration.txt', { type: 'text/plain' }));
+    return data;
+   });
+   await target.dispatchEvent('dragenter', { dataTransfer });
+   await target.locator('.material-panel__drop').waitFor();
+   await target.dispatchEvent('drop', { dataTransfer });
+   await target.locator('.material-panel__drop').waitFor({ state: 'detached' });
+   await dataTransfer.dispose();
+  }
+  await target.getByText('registration.txt', { exact: true }).first().waitFor();
   assert.equal(await page.evaluate(async () => { const mock = await import('/src/lib/api/mock/transport.ts'); return Object.keys((await mock.reloadMockState()).sessions).length; }), 0);
   await stage(page, '미리보기'); await page.getByRole('button', { name: '저장', exact: true }).click();
   await page.waitForURL(/\/admin\/projects\/\d+\/edit/, { timeout: 30000 });
   await page.getByRole('heading', { name: '작품 수정', exact: true }).waitFor();
   await stage(page, '파일 업로드'); await tab(page, '기타 자료').click();
   assert.equal(await page.locator('.material-file__name').filter({ hasText: 'registration.txt' }).count(), 1);
-  assert.equal(await page.locator('dialog[open]').count(), 0);
+  assert.equal(await page.getByRole('dialog').count(), 0);
   await page.getByRole('button', { name: 'registration.txt 더보기' }).click(); await page.getByRole('menuitem', { name: '삭제', exact: true }).click();
   assert.ok(await page.getByText('삭제 예정', { exact: true }).count());
   await page.getByRole('button', { name: 'registration.txt 더보기' }).click(); await page.getByRole('menuitem', { name: '삭제 취소' }).click();

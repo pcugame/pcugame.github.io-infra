@@ -1,0 +1,57 @@
+.build-reviews {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.build-reviews h2 {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  font-size: 1.125rem;
+}
+
+.build-review {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+.build-review summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: .375rem;
+}
+
+.build-review > summary {
+  padding: 1rem;
+  line-height: 1.75;
+}
+
+.build-review > summary strong { margin-inline: .75rem; }
+.build-review > summary > span:last-child {
+  font-size: .875rem;
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.build-review__body {
+  display: grid;
+  gap: .875rem;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.build-review__body ul {
+  padding-inline-start: 1.25rem;
+  max-height: 16rem;
+  overflow: auto;
+  font-size: .875rem;
+  line-height: 1.7;
+}
+
+.build-review__body .field-hint { margin-block-start: .5rem; }
+.build-review__actions { display: flex; flex-wrap: wrap; gap: .5rem; }

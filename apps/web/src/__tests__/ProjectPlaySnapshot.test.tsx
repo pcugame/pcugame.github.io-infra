@@ -34,8 +34,8 @@ describe('running React player display snapshot', () => {
       await new Promise(resolve => setTimeout(resolve, 0));
     });
     expect(screen.getByTitle('Fixture WebGL 플레이어')).toBe(frame);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: '게임 다시 시작' }));
+    fireEvent.click(screen.getByRole('button', { name: '다시 시작' }));
     await waitFor(() => expect(container.querySelector('.webgl-viewport--responsive')).toBeTruthy());
     expect(screen.getByTitle('Fixture WebGL 플레이어')).not.toBe(frame);
     expect(container.querySelector<HTMLElement>('.webgl-viewport__surface')!.style.width).toBe('');

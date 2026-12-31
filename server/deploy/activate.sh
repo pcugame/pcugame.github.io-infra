@@ -48,3 +48,13 @@ do_activate() {
   echo "Forward-only Quadlet deploy complete; PostgreSQL and pod were retained."
 }
 
+# Explicit post-smoke action. Recheck the installed units before editing the
+# one optional common setting. No image, database, pod or unit file changes.
+do_enable_build_review() {
+  load_env
+  require_immutable_release_images
+  load_runtime_env
+  validate_production_boundaries
+  assert_quadlet_adopted
+  python3 "$QUADLET_HELPERS/enable-build-review.py" "$APP_RUNTIME_ENV_FILE"
+}

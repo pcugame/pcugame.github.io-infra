@@ -1,7 +1,7 @@
 import { promises as fsp } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
 	validateBoundedZipFile,
@@ -11,24 +11,6 @@ import {
 const LOCAL_SIGNATURE = 0x04034b50;
 const CENTRAL_SIGNATURE = 0x02014b50;
 const EOCD_SIGNATURE = 0x06054b50;
-
-const CRC32_TABLE = (() => {
-	const table = new Uint32Array(256);
-	for (let index = 0; index < 256; index += 1) {
-		let value = index;
-		for (let bit = 0; bit < 8; bit += 1) {
-			value = (value & 1) !== 0 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
-		}
-		table[index] = value >>> 0;
-	}
-	return table;
-})();
-
-function crc32(data: Buffer): number {
-	let value = 0xffffffff;
-	for (const byte of data) value = CRC32_TABLE[(value ^ byte) & 0xff]! ^ (value >>> 8);
-	return (value ^ 0xffffffff) >>> 0;
-}
 
 function deterministicBytes(length: number): Buffer {
 	const data = Buffer.allocUnsafe(length);
@@ -243,6 +225,17 @@ describe('bounded ZIP validator', () => {
 		const marked = await writeArchive(zip64, 'zip64.zip');
 		await expect(validateBoundedZipFile(marked.path, { profile: 'GAME' }))
 			.rejects.toThrow('ZIP64');
+	});
+
+	it('checks independent CRC32 vectors across chunks and resets between entries', async () => {
+		// Fixed ZIP CRCs verified with Python binascii.crc32, independent of the fixture builder.
+		const { path } = await writeArchive(makeZip([
+			{ name: 'large.bin', data: '123456789'.repeat(32_768), method: 8, crc32: 0x2d7c7511 },
+			{ name: 'digits.txt', data: '123456789', method: 0, crc32: 0xcbf43926 },
+			{ name: 'empty.bin', data: '', method: 0, crc32: 0 },
+		]));
+		const result = await validateBoundedZipFile(path, { profile: 'GAME' });
+		expect(result.entries.map((entry) => entry.decodedBytes)).toEqual([9 * 32_768, 9, 0]);
 	});
 
 	it('detects CRC32 mismatch after a successful full decode', async () => {

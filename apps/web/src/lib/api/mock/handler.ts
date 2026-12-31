@@ -12,7 +12,7 @@ import { handleManagement, advanceExportJobs } from './management';
 export async function dispatchMockRequest(ctx: MockContext, pathname: string, method: string, options: MockRequestOptions, path: string): Promise<unknown> {
   advanceUploadJobs(ctx); advanceChangeJobs(ctx); advanceExportJobs(ctx);
   advanceVideoRepairs(ctx);
-  if (pathname === '/api/public/upload-config') { allowMethod(method, 'GET'); return { materialMaxCount: 5, materialMaxBytes: 50 * 1024 * 1024 }; }
+  if (pathname === '/api/public/upload-config') { allowMethod(method, 'GET'); return { materialMaxCount: 5, materialMaxBytes: 50 * 1024 * 1024, ...(ctx.state.controls.reviewBuilds ? { buildPackageReviewEnabled: true } : {}) }; }
   if (pathname === '/api/me') { allowMethod(method, 'GET'); return ctx.user ? { authenticated: true, user: ctx.user } : { authenticated: false }; }
   if (pathname === '/api/auth/logout') { allowMethod(method, 'POST'); ctx.state.authUser = 'anonymous'; return { message: 'logged out' }; }
   if (pathname === '/api/auth/google' || pathname === '/api/dev/auth/login') {

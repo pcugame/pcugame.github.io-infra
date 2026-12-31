@@ -3,18 +3,21 @@ import { getApiErrorMessage } from '../api';
 import { getDirectAssetUploadStatus, waitForDirectAssetReady, type DirectAssetUploadProgress } from '../api/game-upload';
 import { createFileSourceIdentity } from '../file-identity';
 import { getDirectUploadTask, sessionOf, type DirectUploadTask, type Locator, type Recovery, type SubmissionBinding } from './directUploadTask';
-import type { DirectAssetUploadKind, DirectAssetUploadOwner } from '../../contracts';
+import type { DirectAssetUploadKind, DirectAssetUploadOwner, DirectAssetUploadStatus } from '../../contracts';
 
-export type FileUploadPhase = 'waiting' | 'checking' | 'preparing' | 'uploading' | 'transferred' | 'completing' | 'verifying' | 'ready' | 'failed' | 'cancelled' | 'cancelling' | 'cancel-unconfirmed';
+export type FileUploadPhase = 'waiting' | 'checking' | 'preparing' | 'uploading' | 'transferred' | 'completing' | 'verifying' | 'review' | 'ready' | 'failed' | 'cancelled' | 'cancelling' | 'cancel-unconfirmed';
 export type FileUploadSpec = {
  id: string; owner: DirectAssetUploadOwner; kind: DirectAssetUploadKind;
  file?: File; name: string; size?: number; binding?: SubmissionBinding; legacyKey?: string;
 };
 export type FileUploadRowState = FileUploadSpec & {
- phase: FileUploadPhase; progress?: DirectAssetUploadProgress; error?: string;
+ phase: FileUploadPhase; needsReplacement?: boolean; progress?: DirectAssetUploadProgress; error?: string;
 };
-type Job = { spec: FileUploadSpec; task?: DirectUploadTask; detach?: () => void; unsubscribe?: () => void; init?: Promise<void>; cancelled?: boolean; cancellation?: Promise<void>; settleCancel?: () => void; cancelVersion?: number; metadataConfirmed?: boolean; selection?: AbortController };
+type Job = { spec: FileUploadSpec; reviewEpoch?: number; replacedSessionId?: string; task?: DirectUploadTask; detach?: () => void; unsubscribe?: () => void; init?: Promise<void>; cancelled?: boolean; cancellation?: Promise<void>; settleCancel?: () => void; cancelVersion?: number; metadataConfirmed?: boolean; selection?: AbortController };
 const terminal = new Set(['CANCELLED', 'REJECTED', 'EXPIRED']);
+function processingPhase(state: string): FileUploadPhase {
+ return state === 'AWAITING_REVIEW' ? 'review' : state === 'COMPLETING' ? 'completing' : 'verifying';
+}
 
 /** Stable file IDs own tasks; the FIFO contains IDs only and never changes display order. */
 export class FileUploadQueue {
@@ -30,6 +33,7 @@ export class FileUploadQueue {
  private onReady?: (id: string) => void;
  setOnReady(callback?: (id: string) => void) { this.onReady = callback; }
  onChange?: (row: FileUploadRowState) => void;
+ setOnChange(listener?: (row: FileUploadRowState) => void) { this.onChange = listener; }
  private scope: string;
  private mode: 'user' | 'admin';
  constructor(scope: string, mode: 'user' | 'admin', ownerKey = '') { this.scope = scope; this.mode = mode; this.ownerKey = ownerKey; }
@@ -67,7 +71,7 @@ export class FileUploadQueue {
  }
  attach = () => {
   this.attached = true;
-  for (const row of this.rows) if (['checking', 'preparing', 'uploading', 'transferred', 'completing', 'verifying'].includes(row.phase)) this.enqueue(row.id);
+  for (const row of this.rows) if (['checking', 'preparing', 'uploading', 'transferred', 'completing', 'verifying', 'review'].includes(row.phase)) this.enqueue(row.id);
   return () => {
    this.attached = false; this.epoch++;
    for (const job of this.jobs.values()) { job.selection?.abort(); job.detach?.(); job.unsubscribe?.(); job.detach = undefined; job.unsubscribe = undefined; }
@@ -75,7 +79,7 @@ export class FileUploadQueue {
  };
  private recovery(job: Job): Recovery {
   const { spec } = job;
-  return { owner: spec.owner, kind: spec.kind, items: spec.binding ? [spec.binding] : [], files: spec.file ? [spec.file] : [], mode: this.mode,
+  return { owner: spec.owner, kind: spec.kind, items: spec.binding && (!job.replacedSessionId || spec.binding.sessionId !== job.replacedSessionId) ? [spec.binding] : [], files: spec.file ? [spec.file] : [], mode: this.mode,
    toSaved: (session, status) => ({ session, originalName: status.originalName, totalBytes: status.totalBytes }) };
  }
  private async initialize(job: Job, candidate?: File) {
@@ -188,7 +192,8 @@ export class FileUploadQueue {
  }
  private enqueue(id: string, observe = false) {
   const row = this.rows.find(row => row.id === id);
-  if (!row || row.phase === 'ready' || row.phase === 'cancel-unconfirmed' || row.phase === 'cancelling') return;
+  if (!row || row.needsReplacement || row.phase === 'ready' || row.phase === 'cancel-unconfirmed' || row.phase === 'cancelling') return;
+  if (this.jobs.get(id)?.reviewEpoch === this.epoch) return;
   if (!observe && this.activeId === id && !['failed', 'cancelled'].includes(row.phase)) return;
   if (!this.pending.includes(id)) { if (observe) this.pending.unshift(id); else this.pending.push(id); }
   if (!observe) this.publish(id, { phase: 'waiting', error: undefined });
@@ -202,7 +207,7 @@ export class FileUploadQueue {
  };
  retry = (id: string) => {
   const row = this.rows.find(row => row.id === id);
-  if (!row || !['failed', 'cancelled'].includes(row.phase)) return;
+  if (!row || row.needsReplacement || !['failed', 'cancelled'].includes(row.phase)) return;
   this.jobs.get(id)!.cancelled = false;
   this.jobs.get(id)!.cancelVersion = (this.jobs.get(id)!.cancelVersion ?? 0) + 1;
   window.sessionStorage.removeItem(`${this.key(this.jobs.get(id)!.spec)}:outcome`);
@@ -210,7 +215,7 @@ export class FileUploadQueue {
  };
  select = async (id: string, file: File) => {
   const job = this.jobs.get(id)!;
-  const phase = this.rows.find(row => row.id === id)!.phase;
+  const { phase, needsReplacement } = this.rows.find(row => row.id === id)!;
   if (!['waiting', 'failed', 'cancelled'].includes(phase)) return;
   job.selection?.abort();
   const selection = job.selection = new AbortController();
@@ -219,6 +224,29 @@ export class FileUploadQueue {
   try {
    await this.initialize(job, file);
    if (!current()) return;
+   if (needsReplacement) {
+    // A failed transfer must still match the original bytes. Only a confirmed
+    // operator rejection releases this slot for an explicitly selected new ZIP.
+    const task = job.task!;
+    const saved = task.getSaved();
+    if (!saved || !/\.zip$/i.test(file.name) || !file.size) throw new Error('수정한 ZIP 파일을 선택해 주세요.');
+    const session = sessionOf(saved);
+    const status = await getDirectAssetUploadStatus(session.sessionId, selection.signal);
+    if (!current()) return;
+    if (status.sessionId !== session.sessionId || status.generation !== session.generation
+     || status.sourceIdentity !== session.sourceIdentity || status.kind !== job.spec.kind
+     || status.owner.type !== job.spec.owner.type || status.owner.id !== job.spec.owner.id
+     || status.state !== 'REJECTED' || status.review?.decision !== 'REJECTED'
+     || !task.forget(session.sessionId)) throw new Error('검토 결과가 변경되었습니다. 상태를 다시 확인해 주세요.');
+    job.replacedSessionId = session.sessionId;
+    job.metadataConfirmed = true;
+    job.spec = { ...job.spec, file, name: file.name, size: file.size };
+    window.sessionStorage.removeItem(`${this.key(job.spec)}:proof`);
+    window.sessionStorage.setItem(`${this.key(job.spec)}:file`, JSON.stringify({ ...job.spec, file: undefined }));
+    this.publish(id, { ...job.spec, needsReplacement: false, phase, progress: undefined, error: undefined });
+    this.retry(id);
+    return;
+   }
    if (file.name !== job.spec.name || (job.spec.size !== undefined && file.size !== job.spec.size)) throw new Error('동일한 원본 파일을 선택해 주세요.');
    if ((job.task!.getSaved() || job.task!.hasUnresolved()) && !await job.task!.matchesFile(file, selection.signal)) throw new Error('동일한 원본 파일을 선택해 주세요.');
    const proof = window.sessionStorage.getItem(`${this.key(job.spec)}:proof`);
@@ -262,7 +290,11 @@ export class FileUploadQueue {
     if (this.jobs.get(id)!.cancelled || this.rows.find(row => row.id === id)?.phase === 'ready') continue;
     this.activeId = id;
     const job = this.jobs.get(id)!;
-    await this.run(job, epoch);
+    // Human review must not hold the transfer slot. The same task continues
+    // watching its session until READY, rejection, cancellation or detach.
+    await new Promise<void>((release, reject) => {
+     void this.run(job, epoch, release).then(release, reject);
+    });
     await job.cancellation;
     this.activeId = null;
    }
@@ -272,6 +304,12 @@ export class FileUploadQueue {
    else { for (const resolve of this.idleWaiters.splice(0)) resolve(); }
   });
  }
+ private observeRejection(job: Job, status: DirectAssetUploadStatus) {
+  if (status.state !== 'REJECTED' || status.review?.decision !== 'REJECTED') return false;
+  this.publish(job.spec.id, { phase: 'failed', needsReplacement: true,
+   error: '빌드 검토에서 반려되었습니다. ' + (status.review.reason ?? '파일을 다시 확인해 주세요.') });
+  return true;
+ }
  private async observeReady(job: Job, saved: Locator, state: 'READY' | 'COMPLETING' | 'VERIFYING') {
   const task = job.task!;
   const session = sessionOf(saved);
@@ -279,11 +317,11 @@ export class FileUploadQueue {
   const run = task.beginRun();
   if (!run) { this.publish(job.spec.id, { phase: 'failed', error: '완료 결과를 다시 확인해 주세요.' }); job.settleCancel?.(); return; }
   job.cancelled = false;
-  this.publish(job.spec.id, { phase: state === 'COMPLETING' ? 'completing' : 'verifying', error: undefined });
+  this.publish(job.spec.id, { phase: processingPhase(state), error: undefined });
   try {
    if (job.spec.file && !await task.matchesFile(job.spec.file)) throw new Error('동일한 원본 파일을 선택해 주세요.');
-   if (state !== 'READY') await waitForDirectAssetReady(session.sessionId, { signal: run.controller.signal,
-    onStatus: status => { if (epoch === this.epoch) this.publish(job.spec.id, { phase: status.state === 'COMPLETING' ? 'completing' : 'verifying' }); } });
+   if (state !== 'READY') await waitForDirectAssetReady(session.sessionId, { generation: session.generation, signal: run.controller.signal,
+    onStatus: status => { if (epoch === this.epoch && task.isCurrentRun(run.token) && !this.observeRejection(job, status)) this.publish(job.spec.id, { phase: processingPhase(status.state) }); } });
    if (epoch !== this.epoch || !this.attached || !task.acceptReady(run, session.sessionId, session.generation)) return;
    window.sessionStorage.setItem(`${this.key(job.spec)}:outcome`, 'ready');
    this.publish(job.spec.id, { phase: 'ready', error: undefined });
@@ -291,7 +329,7 @@ export class FileUploadQueue {
   } catch (error) { if (epoch === this.epoch && !run.controller.signal.aborted) this.publish(job.spec.id, { phase: 'failed', error: getApiErrorMessage(error) }); }
   finally { task.finishRun(run.token); job.settleCancel?.(); }
  }
- private async run(job: Job, epoch: number) {
+ private async run(job: Job, epoch: number, release: () => void) {
   const id = job.spec.id;
   let run: ReturnType<DirectUploadTask['beginRun']> = null;
   const current = () => this.attached && epoch === this.epoch && !job.cancelled;
@@ -306,6 +344,19 @@ export class FileUploadQueue {
    run = task.beginRun();
    if (!run) throw new Error(task.getSnapshot().message ?? '기존 업로드 결과를 확인해 주세요.');
    const signal = run.controller.signal;
+   const token = run.token;
+   const observe = (state: string) => {
+    if (!current() || !task.isCurrentRun(token)) return;
+    if (state === 'AWAITING_REVIEW') {
+     job.reviewEpoch = epoch;
+     release();
+    }
+    this.publish(id, { phase: processingPhase(state) });
+   };
+   const waitForValidation = (session: { sessionId: string; generation: number }) =>
+    waitForDirectAssetReady(session.sessionId, { signal, generation: session.generation, onStatus: status => {
+     if (current() && task.isCurrentRun(token) && !this.observeRejection(job, status)) observe(status.state);
+    } });
    let ready: { sessionId: string; generation: number } | undefined;
    if (saved) {
     const session = sessionOf(saved);
@@ -320,10 +371,11 @@ export class FileUploadQueue {
      const confirmedBytes = status.parts.reduce((sum, part) => sum + part.sizeBytes, 0);
      this.publish(id, { progress: { phase: 'checking', uploadedBytes: confirmedBytes, confirmedBytes, inFlightBytes: 0, totalBytes: status.totalBytes, uploadedChunks: status.parts.length, totalChunks: status.totalParts, percent: Math.min(99, Math.floor(confirmedBytes / status.totalBytes * 100)) } });
     }
+    if (this.observeRejection(job, status)) return;
     if (job.spec.file && !await task.matchesFile(job.spec.file)) throw new Error('동일한 원본 파일을 선택해 주세요.');
-    if (status.state === 'READY' || status.state === 'VERIFYING' || status.state === 'COMPLETING') {
-     this.publish(id, { phase: status.state === 'COMPLETING' ? 'completing' : 'verifying' });
-     if (status.state !== 'READY') await waitForDirectAssetReady(session.sessionId, { signal, onStatus: status => { if (current()) this.publish(id, { phase: status.state === 'COMPLETING' ? 'completing' : 'verifying' }); } });
+    if (status.state === 'READY' || status.state === 'VERIFYING' || status.state === 'COMPLETING' || status.state === 'AWAITING_REVIEW') {
+     observe(status.state);
+     if (status.state !== 'READY') await waitForValidation(session);
      ready = session;
     } else if (terminal.has(status.state)) {
      if (!task.forget(session.sessionId)) throw new Error('취소 결과를 먼저 확인해 주세요.');
@@ -338,8 +390,8 @@ export class FileUploadQueue {
     }, { ...(saved ? { resume: sessionOf(saved) } : {}), ...(job.spec.binding ? { submissionItem: { id: job.spec.binding.id, clientToken: job.spec.binding.clientToken } } : {}) }], session => ({ session, originalName: file.name, totalBytes: file.size }), id);
     if (!current() || !task.isCurrentRun(run.token)) return;
     if (completion.status !== 'READY') {
-     this.publish(id, { phase: 'verifying' });
-     await waitForDirectAssetReady(completion.sessionId, { signal, onStatus: status => { if (current()) this.publish(id, { phase: status.state === 'COMPLETING' ? 'completing' : 'verifying' }); } });
+     observe(completion.status);
+     await waitForValidation(completion);
     }
     ready = completion;
    }
@@ -352,6 +404,9 @@ export class FileUploadQueue {
     const control = job.task?.getSnapshot().control;
     this.publish(id, { phase: control === 'cancel-unconfirmed' ? control : 'failed', error: getApiErrorMessage(error) });
    }
-  } finally { if (run) job.task?.finishRun(run.token); }
+  } finally {
+   if (job.reviewEpoch === epoch) job.reviewEpoch = undefined;
+   if (run) job.task?.finishRun(run.token);
+  }
  }
 }

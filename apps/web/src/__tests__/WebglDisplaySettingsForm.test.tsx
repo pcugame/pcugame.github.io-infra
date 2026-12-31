@@ -1,5 +1,4 @@
 /* @vitest-environment jsdom */
-import './helpers/dialog';
 import { useState } from 'react';
 import { WebglSettingsDialog } from '../features/admin/projects/WebglSettingsDialog';
 import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-library/react';
@@ -211,20 +210,20 @@ describe('WebglDisplaySettingsForm', () => {
     expect(screen.getByRole('alert').textContent).toContain('1~8192');
     fireEvent.click(screen.getByRole('button', { name: '웹 빌드 설정 닫기' }));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.activeElement).toBe(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
     fireEvent.click(trigger);
     dialog = screen.getByRole('dialog', { name: '웹 빌드 설정' });
     expect(width().value).toBe('0');
     expect(screen.getByRole('alert').textContent).toContain('1~8192');
     fireEvent.change(width(), { target: { value: '1024' } }); submit();
     expect((screen.getByRole('button', { name: '웹 빌드 설정 닫기' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent(dialog, new Event('cancel', { bubbles: false, cancelable: true }));
-    expect(dialog.hasAttribute('open')).toBe(true);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(dialog.matches('[data-state=open]')).toBe(true);
     await act(async () => complete({ webglDisplayMode: 'manual', webglDisplayWidth: 1024, webglDisplayHeight: 600 }));
     await waitFor(() => expect(screen.getByText('표시 크기가 저장되었습니다.')).toBeTruthy());
-    fireEvent(dialog, new Event('cancel', { bubbles: false, cancelable: true }));
+    fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.activeElement).toBe(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
 });

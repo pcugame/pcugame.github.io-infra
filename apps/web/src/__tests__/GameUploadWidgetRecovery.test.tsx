@@ -5,7 +5,7 @@ setupFileIdentityEnvironment();
 import { getDirectUploadTask, resetDirectUploadTasksForTests } from '../lib/upload/directUploadTask';
 afterEach(resetDirectUploadTasksForTests);
 
-import type { DirectGameUploadCompletionResponse } from '../contracts';
+import type { DirectAssetUploadCompletionResponse } from '../contracts';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -56,7 +56,7 @@ describe('GAME/WebGL direct upload reload recovery', () => {
 
 		expect(await screen.findByText('업로드 완료')).toBeTruthy();
 		expect(controls.waitReady).toHaveBeenCalledWith('webgl-long', {
-			signal: expect.any(AbortSignal),
+			generation: 1, onStatus: expect.any(Function), signal: expect.any(AbortSignal),
 		});
 		expect(window.sessionStorage.getItem('pcu.direct-asset-upload:7:WEBGL')).toBeNull();
 		expect(onComplete).toHaveBeenCalledOnce();
@@ -71,7 +71,7 @@ describe('GAME/WebGL direct upload reload recovery', () => {
 		};
 		let progress: ((next: { percent: number; uploadedChunks: number; totalChunks: number; uploadedBytes: number; totalBytes: number }) => void) | undefined;
 		let options: { signal: AbortSignal; onSession: (session: typeof saved) => void } | undefined;
-		let resolveUpload: ((value: DirectGameUploadCompletionResponse) => void) | undefined;
+		let resolveUpload: ((value: DirectAssetUploadCompletionResponse) => void) | undefined;
 		controls.upload.mockImplementation((_projectId, _file, _kind, onProgress, uploadOptions) => {
 			progress = onProgress;
 			options = uploadOptions;
@@ -93,7 +93,7 @@ describe('GAME/WebGL direct upload reload recovery', () => {
 
 		await act(async () => {
 			progress?.({ percent: 100, uploadedChunks: 2, totalChunks: 2, uploadedBytes: 2, totalBytes: 2 });
-			resolveUpload?.({ status: 'VERIFYING', sessionId: 'game-pause', generation: 1, sizeBytes: file.size } satisfies DirectGameUploadCompletionResponse);
+			resolveUpload?.({ status: 'VERIFYING', sessionId: 'game-pause', generation: 1, sizeBytes: file.size } satisfies DirectAssetUploadCompletionResponse);
 		});
 		expect(controls.waitReady).not.toHaveBeenCalled();
 		expect(screen.queryByText('업로드 완료')).toBeNull();
@@ -152,7 +152,7 @@ describe('GAME/WebGL direct upload reload recovery', () => {
 		await waitFor(() => expect(controls.getStatus).toHaveBeenCalledTimes(2));
 		expect(controls.upload).not.toHaveBeenCalled();
 		expect(await screen.findByText('업로드 완료')).toBeTruthy();
-		expect(controls.waitReady).toHaveBeenCalledWith('game-verifying', { signal: expect.any(AbortSignal) });
+		expect(controls.waitReady).toHaveBeenCalledWith('game-verifying', { generation: 1, onStatus: expect.any(Function), signal: expect.any(AbortSignal) });
 	});
 
 	it('keeps a restored terminal locator until the user explicitly starts a new upload', async () => {
@@ -252,7 +252,7 @@ describe('GAME/WebGL direct upload reload recovery', () => {
 		};
 		controls.upload.mockImplementation((_projectId, _file, _kind, _onProgress, options) => {
 			options.onSession(saved);
-			return Promise.resolve({ status: 'VERIFYING', sessionId: saved.sessionId, generation: 1, sizeBytes: file.size } satisfies DirectGameUploadCompletionResponse);
+			return Promise.resolve({ status: 'VERIFYING', sessionId: saved.sessionId, generation: 1, sizeBytes: file.size } satisfies DirectAssetUploadCompletionResponse);
 		});
 		controls.waitReady.mockRejectedValue(new Error('rejected'));
 		controls.getStatus.mockResolvedValue({ ...saved, state: 'REJECTED', originalName: 'game.zip', totalBytes: 4, parts: [] });
@@ -343,7 +343,7 @@ describe('GAME/WebGL direct upload reload recovery', () => {
 
 		await screen.findByRole('button', { name: '일시 정지' });
 		fireEvent.click(screen.getByRole('button', { name: '취소 (세션 삭제)' }));
-		await waitFor(() => expect(controls.waitReady).toHaveBeenCalledWith('game-cancel-verifying', { signal: expect.any(AbortSignal) }));
+		await waitFor(() => expect(controls.waitReady).toHaveBeenCalledWith('game-cancel-verifying', { generation: 1, onStatus: expect.any(Function), signal: expect.any(AbortSignal) }));
 		expect(await screen.findByText('업로드 완료')).toBeTruthy();
 	});
 

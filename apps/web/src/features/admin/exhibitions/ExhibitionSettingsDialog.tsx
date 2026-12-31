@@ -1,7 +1,5 @@
-import { DialogFrame, DialogHeader, DialogBody } from '../../../components/ui';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { Button } from '../../../components/ui';
+import { Button, DialogFrame, DialogHeader, DialogBody, DialogTitle } from '../../../components/ui';
+import { useRef, useState, type ReactNode } from 'react';
 import type { AdminExhibitionItem } from '../../../contracts';
 import { visibilityLabels } from '../../../lib/visibility';
 import { env } from '../../../lib/env';
@@ -35,49 +33,24 @@ export function ExhibitionSettingsDialog({
 	danger: ReactNode;
 }) {
 	const { id } = year;
-	const dialog = useRef<HTMLDialogElement>(null);
+	const dialog = useRef<HTMLDivElement>(null);
 	const [active, setActive] = useState<Tab>('info');
-	useEffect(() => {
-		const element = dialog.current;
-		if (!element || !open) return;
-		const previousOverflow = document.body.style.overflow;
-		document.body.style.overflow = 'hidden';
-		element.showModal();
-		element.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
-		element.scrollTop = 0;
-		return () => {
-			element.close();
-			document.body.style.overflow = previousOverflow;
-		};
-	}, [open]);
 	const panels: Record<Tab, ReactNode> = {
 		info: children,
 		poster,
 		awards,
 		delete: danger,
 	};
-	return createPortal(
-		<DialogFrame size="lg"
-			ref={dialog}
-			id={`exhibition-panel-${id}`}
-			className="exhibition-dialog"
-			aria-labelledby={`exhibition-dialog-title-${id}`}
-			onCancel={(event) => {
-				if (event.target !== event.currentTarget) return;
-				event.preventDefault();
-				if (!busy) onClose();
-			}}
-			onClick={(event) => {
-				if (event.target === event.currentTarget && !busy) onClose();
-			}}
-		>
+	return (
+		<DialogFrame size="lg" ref={dialog} keepMounted open={open} busy={busy} onClose={onClose}
+			id={`exhibition-panel-${id}`} className="exhibition-dialog">
 			<DialogHeader className="exhibition-dialog__header">
 				<div className="exhibition-dialog__identity">
 					<div className="exhibition-dialog__title-row">
 						<span className="admin-year-badge">{year.year}</span>
-						<h2 tabIndex={-1} id={`exhibition-dialog-title-${id}`}>
+						<DialogTitle data-dialog-focus tabIndex={-1} id={`exhibition-dialog-title-${id}`}>
 							{year.title || '제목 없는 전시회'}
-						</h2>
+						</DialogTitle>
 					</div>
 					<dl className="exhibition-dialog__facts">
 						{env.VISIBILITY_CONTROLS_ENABLED && (
@@ -171,7 +144,6 @@ export function ExhibitionSettingsDialog({
 					))}
 				</DialogBody>
 			</div>
-		</DialogFrame>,
-		document.body,
+		</DialogFrame>
 	);
 }

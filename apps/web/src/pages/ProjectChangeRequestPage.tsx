@@ -630,7 +630,7 @@ export default function ProjectChangeRequestPage() {
 	);
 	const filesPanel = (
 		<fieldset className="form-section form-section--plain" disabled={!editable || busy}>
-			<legend className="submission-file-heading"><span>게임·미디어·자료</span><WebglBuildGuideLink /></legend>
+			<legend className="submission-file-heading"><span>게임·미디어·자료</span><WebglBuildGuideLink multiEngine={uploadConfigQuery.data?.buildPackageReviewEnabled} /></legend>
 			{preparedManifest ? (
 				<>
 					<p className="field-hint">

@@ -21,8 +21,7 @@ const initial: AwardState = {
 };
 beforeEach(() => {
   viewer.role = 'ADMIN';
-  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
-  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 function renderSettings(state = initial) {

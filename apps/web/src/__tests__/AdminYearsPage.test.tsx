@@ -7,6 +7,7 @@ import {
 	fireEvent,
 	render,
 	screen,
+	within,
 	waitFor,
 } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -74,21 +75,6 @@ beforeEach(() => {
 			removeEventListener: vi.fn(),
 		})),
 	});
-	Object.defineProperties(HTMLDialogElement.prototype, {
-		showModal: {
-			configurable: true,
-			value: function (this: HTMLDialogElement) {
-				this.setAttribute('open', '');
-			},
-		},
-		close: {
-			configurable: true,
-			value: function (this: HTMLDialogElement) {
-				this.removeAttribute('open');
-			},
-		},
-	});
-
 	controls.role = 'ADMIN';
 	controls.visibility = true;
 	stored = [1, 2].map((id) => ({
@@ -113,7 +99,6 @@ beforeEach(() => {
 		},
 	);
 	vi.spyOn(adminExhibitionApi, 'delete').mockResolvedValue(undefined);
-	vi.spyOn(window, 'confirm').mockReturnValue(true);
 	Element.prototype.scrollIntoView = vi.fn();
 });
 afterEach(() => {
@@ -208,10 +193,7 @@ describe('exhibition management', () => {
 			true,
 		);
 		change('제목', '닫을 초안');
-		fireEvent(
-			dialog,
-			new Event('cancel', { bubbles: false, cancelable: true }),
-		);
+		fireEvent.keyDown(dialog, { key: 'Escape' });
 		expect(screen.queryByRole('dialog')).toBeNull();
 		await open();
 		expect((screen.getByLabelText('제목') as HTMLInputElement).value).toBe(
@@ -304,12 +286,16 @@ describe('exhibition management', () => {
 		await open();
 		fireEvent.click(screen.getByRole('tab', { name: /삭제 관리/ }));
 		fireEvent.click(screen.getByRole('button', { name: '전시회 삭제' }));
-		expect(window.confirm).toHaveBeenCalledWith(
-			expect.stringContaining('WebGL 배포 파일 포함'),
-		);
-		expect(window.confirm).toHaveBeenCalledWith(
-			expect.stringContaining('순차 정리'),
-		);
+		const prompt = screen.getByRole('alertdialog');
+		expect(prompt.textContent).toContain('WebGL 배포 파일 포함');
+		expect(prompt.textContent).toContain('순차 정리');
+		expect(adminExhibitionApi.delete).not.toHaveBeenCalled();
+		fireEvent.keyDown(prompt, { key: 'Escape' });
+		expect(screen.queryByRole('alertdialog')).toBeNull();
+		expect(screen.getByRole('dialog', { name: '전시 1' })).toBeTruthy();
+		expect(adminExhibitionApi.delete).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole('button', { name: '전시회 삭제' }));
+		fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '전시회 삭제' }));
 		await screen.findByText(/전시회를 삭제하지 못했습니다/);
 	});
 	it('shows creation success and highlights the returned exhibition without regrouping', async () => {

@@ -1,8 +1,8 @@
 import { ProjectAwards } from './AwardBadge';
 import { awardStyle, awardTone, orderedAwards } from './awardTone';
-import { createPortal } from 'react-dom';
+import { DialogFrame, DialogTitle } from '../ui';
 import type { ReactNode } from 'react';
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { ProjectVideo as VideoInfo, ResponsiveImage as ResponsiveImageData } from '@pcu/contracts';
 import type { PublicProjectDetailResponse } from '@pcu/contracts';
@@ -40,39 +40,14 @@ export function ProjectPresentation({ project, isLoading, onClose, inline = fals
   if (!active) overlayRef.current?.querySelectorAll('video').forEach(video => video.pause());
  }, [active]);
 
-	// ESC 닫기
-	useEffect(() => {
-		if (inline && !lightboxImage) return;
-		const previousOverflow = document.body.style.overflow;
-		const onKey = (event: KeyboardEvent) => {
-			if (event.key !== 'Escape' || event.defaultPrevented) return;
-			// Menus and fullscreen handle Escape before the surrounding project dialog.
-			if (document.fullscreenElement || overlayRef.current?.querySelector('[data-fullscreen]')) return;
-			// Video.js also listens on document; its preventDefault may run after ours.
-			if (event.composedPath().some(node => node instanceof Element && node.matches('.media-menu-popup, .media-dialog-popup'))
-				|| overlayRef.current?.querySelector('.media-menu-popup[data-open], .media-dialog-popup[data-open]')) return;
-			if (lightboxImage) {
-				setLightboxImage(null);
-			} else {
-				onClose?.();
-			}
-		};
-		document.addEventListener('keydown', onKey);
-		document.body.style.overflow = 'hidden';
-		return () => {
-			document.removeEventListener('keydown', onKey);
-			document.body.style.overflow = previousOverflow;
-		};
-	}, [onClose, lightboxImage, inline]);
-
-	// 오버레이 클릭 닫기
-	const handleOverlayClick = (e: React.MouseEvent) => {
-		if (!inline && e.target === overlayRef.current) onClose?.();
-	};
-
-	const closeLightbox = useCallback((e: React.MouseEvent) => {
-		if (e.target === e.currentTarget) setLightboxImage(null);
-	}, []);
+	function handleEscape(event: KeyboardEvent) {
+		// Radix listens in the capture phase, before Video.js closes its own layer.
+		const playerLayer = '.media-menu-popup[data-open], .media-dialog-popup[data-open], [data-fullscreen]';
+		if (document.fullscreenElement || overlayRef.current?.querySelector(playerLayer)
+			|| event.composedPath().some(node => node instanceof Element && node.matches('.media-menu-popup, .media-dialog-popup'))) {
+			event.preventDefault();
+		}
+	}
 
 	// 미디어 목록 구성: 포스터 > 동영상 > 사진
 	const mediaItems: MediaItem[] = [];
@@ -134,25 +109,24 @@ export function ProjectPresentation({ project, isLoading, onClose, inline = fals
 		setActiveIndex(videoStartIndex + (currentVideoOffset + 1) % videoCount);
 	};
 
-	return (
-		<div className={inline ? "project-preview-inline" : "modal-overlay"} ref={overlayRef} onClick={handleOverlayClick}>
-			<div className={inline ? "project-preview-inline__content modal-panel--project" : "modal-panel modal-panel--project"} role={inline ? "region" : "dialog"} aria-modal={inline ? undefined : true} aria-label={inline ? "전시 화면 미리보기" : "작품"} tabIndex={inline ? 0 : undefined}>
-				{!inline && <button type="button" className="modal-close" onClick={onClose} aria-label="닫기">
-					<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-						<line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-					</svg>
-				</button>}
-                {notice && <div className="preview-banner" role="note">{notice}</div>}
+	const content = (
+		<>
+			{!inline && <button type="button" className="modal-close" onClick={onClose} aria-label="닫기">
+				<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+					<line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+				</svg>
+			</button>}
+			{notice && <div className="preview-banner" role="note">{notice}</div>}
 
-				{isLoading && (
-					<div className="modal-loading">
-						<LoadingSpinner />
-					</div>
-				)}
+			{isLoading && (
+				<div className="modal-loading">
+					<LoadingSpinner />
+				</div>
+			)}
 
-				{project && (
-					<>
-						<div className="modal-content">
+			{project && (
+				<>
+					<div className="modal-content">
 						{/* 메인 미디어 표시 — 16:9 고정 비율 */}
 						{current && (
 							<div className="modal-visual" style={current.type === 'poster' ? awardStyle(orderedAwards(project.awards)[0]) : undefined} data-award-tone={current.type === 'poster' && project.awards?.length ? awardTone(orderedAwards(project.awards)[0]) : undefined}>
@@ -266,7 +240,7 @@ export function ProjectPresentation({ project, isLoading, onClose, inline = fals
 
 						{/* 본문 */}
 						<div className="modal-body">
-							{inline ? <h2 className="modal-title">{project.title}</h2> : <h1 className="modal-title">{project.title}</h1>}
+							{inline ? <h2 className="modal-title">{project.title}</h2> : <DialogTitle asChild><h1 className="modal-title">{project.title}</h1></DialogTitle>}
 
 							{current?.type !== 'poster' && <ProjectAwards awards={project.awards} />}
 
@@ -296,22 +270,21 @@ export function ProjectPresentation({ project, isLoading, onClose, inline = fals
 
 							<ProjectAttachments attachments={project.attachments} className="modal-attachments" />
 						</div>
-						</div>
-						<ProjectActions
-							projectId={project.id}
-							gameDownloadUrl={project.gameDownloadUrl}
-							webglUrl={project.webglUrl}
-							webglPlayUrl={project.webglPlayUrl}
-							className="modal-action-bar"
-                            pending={pendingActions}
-						/>
-					</>
-				)}
-			</div>
+					</div>
+					<ProjectActions
+						projectId={project.id}
+						gameDownloadUrl={project.gameDownloadUrl}
+						webglUrl={project.webglUrl}
+						webglPlayUrl={project.webglPlayUrl}
+						className="modal-action-bar"
+						pending={pendingActions}
+					/>
+				</>
+			)}
 
-			{/* 라이트박스 (사진 확대) */}
-			{lightboxImage && createPortal(
-				<div className="modal-lightbox" onClick={closeLightbox}>
+			{lightboxImage && (
+				<DialogFrame size="custom" overlayClassName="modal-lightbox" className="modal-lightbox__panel"
+					aria-label="이미지 확대" onClose={() => setLightboxImage(null)}>
 					<button type="button"
 						className="modal-lightbox__close"
 						onClick={() => setLightboxImage(null)}
@@ -326,8 +299,22 @@ export function ProjectPresentation({ project, isLoading, onClose, inline = fals
 						alt="확대 이미지"
 						className="modal-lightbox__img"
 					/>
-				</div>
-            , document.body)}
+				</DialogFrame>
+			)}
+		</>
+	);
+
+	if (inline) return (
+		<div className="project-preview-inline" ref={overlayRef}>
+			<div className="project-preview-inline__content modal-panel--project" role="region" aria-label="전시 화면 미리보기" tabIndex={0}>
+				{content}
+			</div>
 		</div>
+	);
+	return (
+		<DialogFrame size="custom" overlayClassName="modal-overlay" className="modal-panel modal-panel--project"
+			ref={overlayRef} aria-label={project ? undefined : "작품"} onClose={onClose} onEscapeKeyDown={handleEscape}>
+			{content}
+		</DialogFrame>
 	);
 }

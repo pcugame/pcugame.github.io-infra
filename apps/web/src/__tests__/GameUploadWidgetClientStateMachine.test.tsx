@@ -98,7 +98,7 @@ describe('GAME upload real-client state machine', () => {
 			if (url.endsWith('/api/admin/direct-asset-upload-sessions/restore-cancelled')) {
 				return jsonResponse({ ...saved, state: 'CANCELLED' });
 			}
-			if (url.endsWith('/api/admin/projects/7/direct-game-upload-sessions')) {
+			if (url.endsWith('/api/admin/direct-asset-upload-sessions')) {
 				throw new Error('unexpected auto-restart');
 			}
 			throw new Error(`Unexpected request: ${url}`);
@@ -113,7 +113,7 @@ describe('GAME upload real-client state machine', () => {
 
 		await waitFor(() => expect(window.sessionStorage.getItem('pcu.direct-asset-upload:7:GAME')).toBeNull());
 		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-		expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/direct-game-upload-sessions'))).toBe(false);
+		expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/direct-asset-upload-sessions'))).toBe(false);
 	});
 
 	it('prevents upload B while paused create A is unresolved and exposes the late A locator', async () => {
@@ -127,7 +127,7 @@ describe('GAME upload real-client state machine', () => {
 		const pendingCapability = new Promise<Response>(() => undefined);
 		const fetchMock = vi.fn(async (request: string | URL | Request, init?: RequestInit) => {
 			const url = String(request);
-			if (url.endsWith('/api/admin/projects/7/direct-game-upload-sessions')) {
+			if (url.endsWith('/api/admin/direct-asset-upload-sessions')) {
 				createCount += 1; createBody = JSON.parse(String(init?.body));
 				if (createCount === 1) {
 					markFirstCreateStarted();
@@ -150,7 +150,7 @@ describe('GAME upload real-client state machine', () => {
 		await firstCreateStarted;
 		fireEvent.click(await screen.findByRole('button', { name: '일시 정지' }));
 		fireEvent.click(await screen.findByRole('button', { name: '업로드 시작' }));
-		expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/direct-game-upload-sessions'))).toHaveLength(1);
+		expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/direct-asset-upload-sessions'))).toHaveLength(1);
 		await act(async () => { finishFirstCreate(jsonResponse(directSession('session-a', createBody))); });
 		expect(JSON.parse(window.sessionStorage.getItem('pcu.direct-asset-upload:7:GAME') ?? '{}'))
 			.toMatchObject({ sessionId: 'session-a' });
@@ -165,7 +165,7 @@ describe('GAME upload real-client state machine', () => {
 		const saved = directSession('late-ready');
 		const fetchMock = vi.fn(async (request: string | URL | Request, init?: RequestInit) => {
 			const url = String(request);
-			if (url.endsWith('/api/admin/projects/7/direct-game-upload-sessions')) {
+			if (url.endsWith('/api/admin/direct-asset-upload-sessions')) {
 				Object.assign(saved, JSON.parse(String(init?.body)));
 				markCreateStarted();
 				return createResponse;

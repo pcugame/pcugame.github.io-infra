@@ -88,6 +88,18 @@ export function createWebglPlayService(
     await repository.policyValid(play, config.WEBGL_EXTERNAL_CONNECTIONS_ENABLED);
   }
   return {
+    // The shell itself may be served before authentication. Disclose the
+    // runtime hint only for the same authorized deployment as the play API.
+    async isGeneralWeb(projectId: number, sid?: string) {
+      try {
+        const { dep } = await deployment(projectId, sid);
+        const manifest = dep.objectManifest;
+        return !!manifest && typeof manifest === 'object' && !Array.isArray(manifest) && manifest.generalWeb === true;
+      } catch (error) {
+        if (error instanceof AppError && error.statusCode === 403) return false;
+        throw error;
+      }
+    },
     async create(projectId: number, sid?: string, diagnostics = false) {
       enabled();
       const { dep, session } = await deployment(projectId, sid);

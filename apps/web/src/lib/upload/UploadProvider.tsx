@@ -1,7 +1,7 @@
-import { ProgressBar } from '../../components/ui';
+import { usePreventWindowClose } from '../../components/common/usePreventWindowClose';
+import { UploadProgressModal } from '../../components/common/UploadProgressModal';
 import { hasUploadDialog, subscribeUploadPresentation } from './presentation';
 import { useMemo, useSyncExternalStore } from 'react';
-import { usePreventWindowClose } from '../../components/common';
 import {
 	failUpload,
 	finishUpload,
@@ -14,12 +14,6 @@ import {
 import { UploadManagerContext } from './context';
 import type { UploadManager } from './context';
 import type { UploadTask } from './types';
-
-function formatBytes(bytes?: number): string {
-	if (!bytes || bytes <= 0) return '';
-	if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)}MB`;
-	return `${Math.max(1, Math.round(bytes / 1024))}KB`;
-}
 
 function phaseLabel(task: UploadTask): string {
 	switch (task.phase) {
@@ -57,38 +51,13 @@ function UploadOverlay() {
 	useSyncExternalStore(subscribeToUploads, getUploadSnapshot, getUploadSnapshot);
 	const covered = useSyncExternalStore(subscribeUploadPresentation, hasUploadDialog, hasUploadDialog);
 	const task = getVisibleUploadTask();
-	const open = task !== null;
-
-	usePreventWindowClose(open);
-
+	usePreventWindowClose(covered && !!task);
 	if (!task || covered) return null;
 
-	const hasKnownTotal = task.totalBytes > 0;
-
 	return (
-		<div className="upload-progress-modal" role="presentation">
-			<div
-				className="upload-progress-modal__panel"
-				role="dialog"
-				aria-modal="true"
-				aria-label={task.title}
-			>
-				<div className="upload-progress-modal__head">
-					<strong>{task.title}</strong>
-					<span>{phaseLabel(task)}</span>
-				</div>
-				<ProgressBar className="upload-progress-modal__progress" aria-label={task.title} value={hasKnownTotal ? task.percent : undefined} />
-				<div className="upload-progress-modal__meta">
-					<span>{hasKnownTotal ? `${task.percent}%` : phaseLabel(task)}</span>
-					{hasKnownTotal && (
-						<span>
-							{formatBytes(task.loadedBytes)} / {formatBytes(task.totalBytes)}
-						</span>
-					)}
-				</div>
-				<p className="upload-progress-modal__status">{statusMessage(task)}</p>
-			</div>
-		</div>
+		<UploadProgressModal open title={task.title} phase={phaseLabel(task)}
+			percent={task.percent} loadedBytes={task.loadedBytes} totalBytes={task.totalBytes}
+			status={statusMessage(task)} />
 	);
 }
 

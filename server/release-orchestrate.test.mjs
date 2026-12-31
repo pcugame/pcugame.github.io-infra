@@ -19,6 +19,9 @@ printf 'deploy %s\\n' "$*" >> "$EVENTS"
 `);
   for (const file of ['ip-ban-audit.sh', 'release-db-snapshot.sh']) write(file, `#!/usr/bin/env bash
 set -eu
+if [[ '${file}' == release-db-snapshot.sh ]]; then
+  [[ "\${BUILD_REVIEW_REHEARSAL_IMAGE:-}" == "$FINAL_IMAGE" ]] || exit 14
+fi
 printf '${file} %s\\n' "$*" >> "$EVENTS"
 [[ '${file}' != "\${FAIL_STAGE:-}" ]]
 `);
@@ -76,6 +79,7 @@ for (const stage of ['release-artifact-preflight phase2', 'release-assert phase2
   test(`failure ${stage} prevents publication and final evidence`, t => {
     const f = fixture(t, { FAIL_STAGE: stage });
     assert.notEqual(f.release().status, 0);
+    if (stage === 'release-db-snapshot.sh') assert.doesNotMatch(f.events(), /deploy drain/);
     assert.doesNotMatch(f.events(), /publish/);
     assert.equal(f.evidence(), false);
     if (stage === 'mark-migration') assert.doesNotMatch(f.events(), /apply-contract/);

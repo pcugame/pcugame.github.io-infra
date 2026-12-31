@@ -63,7 +63,7 @@ export function AdminProjectsTable({
 						<th className="admin-table__sortable" onClick={() => onSort('status')}>
 							상태{sortIndicator('status')}
 						</th>
-						<th scope="col" className="admin-projects-table__asset">네이티브<br />빌드</th>
+						<th scope="col" className="admin-projects-table__asset" aria-label="네이티브 빌드">네이티브<br />빌드</th>
 						<th scope="col" className="admin-projects-table__asset">웹빌드</th>
 						<th scope="col" className="admin-projects-table__asset">동영상</th>
 						<th scope="col" className="admin-projects-table__asset">포스터</th>

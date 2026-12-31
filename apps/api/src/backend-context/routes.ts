@@ -1,3 +1,7 @@
+import { createBuildReviewRepository } from '../modules/build-review/repository.js';
+import { createBuildReviewService } from '../modules/build-review/service.js';
+import { createBuildReviewController } from '../modules/build-review/controller.js';
+import type { SettingsStore } from '../application/ports.js';
 import { createAwardGraph } from '../modules/awards/composition.js';
 import { createVideoRetryRepository } from '../modules/video/retry.repository.js';
 import { createVideoRetryService } from '../modules/video/retry.service.js';
@@ -113,6 +117,7 @@ export function createBackendProjectMultipart({ prisma, config, uploadLifecycle,
 }
 
 export function createBackendDirectAssetUpload({
+	settings,
 	prisma,
 	directAssetUploadRepository,
 	s3,
@@ -124,6 +129,7 @@ export function createBackendDirectAssetUpload({
 	uploadLifecycle,
 }: {
 	prisma: PrismaClient | undefined;
+	settings: SettingsStore;
 	directAssetUploadRepository: ReturnType<typeof createAssetUploadRepository> | undefined;
 	s3: S3Client;
 	directSigningS3: S3Client;
@@ -145,8 +151,9 @@ export function createBackendDirectAssetUpload({
 			partSizeBytes: config.DIRECT_UPLOAD_PART_SIZE_MB * 1024 * 1024,
 			partUrlTtlSeconds: config.DIRECT_UPLOAD_PART_URL_TTL_SEC,
 			partUrlRefreshMax: config.DIRECT_UPLOAD_PART_URL_REFRESH_MAX,
-			maxBytesFor: (actor, kind) => {
-				const limits = resolveRoleUploadLimits(config, actor.role);
+			maxBytesFor: async (actor, kind) => {
+				const current = kind === 'GAME' || kind === 'WEBGL' ? await settings.get() : undefined;
+				const limits = resolveRoleUploadLimits(config, actor.role, current);
 				if (kind === 'DOCUMENT' || kind === 'ATTACHMENT') return 50 * 1024 * 1024;
 				if (kind === 'VIDEO') return limits.videoMaxBytes;
 				if (kind === 'IMAGE') return limits.imageMaxBytes;
@@ -220,6 +227,7 @@ export function composeBackendRoutes({
 			(bucket, key, options) => protectedDownloadPresigner.presign(bucket, key, { ttlSec: 60, ...options }),
 			assetsBanned!.authorizeDownload,
 			webglPlay.resolveRuntime,
+			assetsBanned!.assertDownloadIpAllowed,
 		);
 		routes.fileAccess = fileAccess;
 		routes.assets = async app => {
@@ -252,6 +260,8 @@ export function composeBackendRoutes({
 		};
 		routes.admin = async (app) => {
 			await app.register(baseRoutes.admin);
+			const reviews = prisma && !hasSuppliedPersistence ? createBuildReviewRepository(prisma) : undefined;
+			await app.register(createBuildReviewController(createBuildReviewService(reviews)));
  await app.register(createAwardGraph(persistence.awardRepository, config.PUBLIC_ASSET_ORIGIN ?? config.API_PUBLIC_URL, config.S3_BUCKET_PUBLIC));
 			await app.register(createVideoRetryController(createVideoRetryService(
 				prisma && !hasSuppliedPersistence ? createVideoRetryRepository(prisma) : {

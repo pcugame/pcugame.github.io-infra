@@ -96,6 +96,7 @@ export interface AssetsServiceDependencies {
 }
 
 export interface BannedIpStartupGate {
+	assertIpAllowed(ip: string): void;
 	warm(ips: string[]): void;
 	add(ip: string): void;
 	remove(ip: string): void;
@@ -109,13 +110,27 @@ export interface BannedIpStartupGate {
  * interpret an uninitialized empty set as "no banned IPs".
  */
 export function createBannedIpStartupGate(limiter: {
+	assertIpAllowed(ip: string): void;
 	loadBannedIps(ips: string[]): void;
 	addBan(ip: string): void;
 	removeBan(ip: string): void;
 	check(ip: string, principalScope?: string): DownloadRateLimitResult;
 }): BannedIpStartupGate {
 	let ready = false;
+	function assertReady() {
+		if (!ready) {
+			throw new AppError(
+				503,
+				'Protected downloads are unavailable until the banned-IP cache is ready.',
+				'BANNED_IP_CACHE_UNAVAILABLE',
+			);
+		}
+	}
 	return {
+		assertIpAllowed(ip) {
+			assertReady();
+			limiter.assertIpAllowed(ip);
+		},
 		warm(ips) {
 			limiter.loadBannedIps(ips);
 			ready = true;
@@ -123,13 +138,7 @@ export function createBannedIpStartupGate(limiter: {
 		add: (ip) => limiter.addBan(ip),
 		remove: (ip) => limiter.removeBan(ip),
 		check(ip, principalScope) {
-			if (!ready) {
-				throw new AppError(
-					503,
-					'Protected downloads are unavailable until the banned-IP cache is ready.',
-					'BANNED_IP_CACHE_UNAVAILABLE',
-				);
-			}
+			assertReady();
 			return limiter.check(ip, principalScope);
 		},
 		isReady: () => ready,
