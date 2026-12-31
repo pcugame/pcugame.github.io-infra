@@ -18,7 +18,9 @@ const stepWith = (body, text) => {
 const conditional = (step, expression) => assert.ok(step.includes(`        if: ${expression}\n`), expression);
 
 test('required contexts remain unconditional at trigger and verify boundaries', () => {
-  assert.deepEqual(jobs.map(item => item.id), ['verify', 'integration']);
+  assert.deepEqual(jobs.map(item => item.id), ['hosted_transport', 'verify', 'integration']);
+  assert.match(job('hosted_transport'), /if: github.event_name == 'workflow_dispatch'/);
+  assert.match(job('hosted_transport'), /permissions: \{\}/);
   assert.match(workflow, /^  pull_request:\n    branches: \[master\]\n  workflow_dispatch:/m);
   assert.doesNotMatch(workflow, /^\s+paths(?:-ignore)?:/m);
   assert.doesNotMatch(job('verify').split('    steps:')[0], /^    if:/m);
