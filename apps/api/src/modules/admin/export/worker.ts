@@ -66,16 +66,17 @@ interface PlannedObject {
 	fileName: string;
 }
 
-function safeComponent(value: string, fallback: string): string {
+function safeComponent(value: string, fallback: string, byteLimit?: number): string {
 	const cleaned = value
 		.normalize('NFKC')
 		.replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, '_')
 		.replace(/[. ]+$/g, '')
 		.replace(/\s+/g, ' ')
-		.trim()
-		.slice(0, 100);
-	if (!cleaned || cleaned === '.' || cleaned === '..') return fallback;
-	return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(cleaned) ? `_${cleaned}` : cleaned;
+		.trim();
+	// Version 1 snapshots must retain their original retry paths.
+	const part = byteLimit === undefined ? cleaned.slice(0, 100) : truncateUtf8(cleaned, byteLimit).replace(/[. ]+$/g, '');
+	if (!part || part === '.' || part === '..') return fallback;
+	return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(part) ? `_${part}` : part;
 }
 
 function extension(object: ExportSnapshotObject): string {
@@ -92,24 +93,54 @@ function extension(object: ExportSnapshotObject): string {
 	return byMime[object.mimeType.toLowerCase()] ?? 'bin';
 }
 
-function projectDirectory(project: ExportProjectSnapshot): string {
+function projectDirectory(project: ExportProjectSnapshot, byteLimit?: number): string {
 	const exhibition = safeComponent(
 		project.exhibition.title ? `${project.exhibition.year}_${project.exhibition.title}` : `${project.exhibition.year}`,
-		String(project.exhibition.year),
+		String(project.exhibition.year), byteLimit,
 	);
 	const members = [...project.members].sort((a, b) => a.sortOrder - b.sortOrder)
 		.map((member) => `${member.studentId}${member.name}`).join('_');
-	return `${exhibition}/${safeComponent(members ? `${project.title}_${members}` : project.title, `project_${project.id}`)}`;
+	return `${exhibition}/${safeComponent(members ? `${project.title}_${members}` : project.title, `project_${project.id}`, byteLimit)}`;
+}
+
+function truncateUtf8(value: string, maxBytes: number): string {
+	let result = '';
+	let bytes = 0;
+	for (const character of value) {
+		bytes += Buffer.byteLength(character);
+		if (bytes > maxBytes) break;
+		result += character;
+	}
+	return result;
+}
+
+function originalPrefix(project: ExportProjectSnapshot): string {
+	const members = [...project.members].sort((a, b) => a.sortOrder - b.sortOrder)
+		.map((member) => `${safeComponent(member.studentId, '학번없음', 255)}_${safeComponent(member.name, '이름없음', 255)}`)
+		.join('_') || '학번없음_이름없음';
+	return `${members}_${safeComponent(project.title, `project_${project.id}`, 255)}`;
+}
+
+function originalFileName(prefix: string, object: ExportSnapshotObject, index: number): string {
+	const suffix = `_${object.kind.toLowerCase()}${index === 0 ? '' : `_${index + 1}`}.${extension(object)}`;
+	return `${truncateUtf8(prefix, 255 - Buffer.byteLength(suffix))}${suffix}`;
 }
 
 export function planExport(snapshot: ExportSnapshot): PlannedObject[] {
 	const planned: PlannedObject[] = [];
 	const occupied = new Set<string>();
 	for (const project of snapshot.projects) {
+		const directory = projectDirectory(project, snapshot.version === 2 ? 255 : undefined);
+		const prefix = snapshot.version === 2 ? originalPrefix(project) : null;
 		const count = new Map<string, number>();
 		for (const object of project.objects) {
 			let fileName: string;
-			if (object.role === 'WEBGL_SOURCE') {
+			if (prefix !== null) {
+				if (object.role !== 'ORIGINAL' && object.role !== 'WEBGL_SOURCE') continue;
+				const index = count.get(object.kind) ?? 0;
+				count.set(object.kind, index + 1);
+				fileName = originalFileName(prefix, object, index);
+			} else if (object.role === 'WEBGL_SOURCE') {
 				fileName = 'webgl/webgl.zip';
 			} else {
 				const base = object.role === 'ORIGINAL'
@@ -119,7 +150,7 @@ export function planExport(snapshot: ExportSnapshot): PlannedObject[] {
 				count.set(base, index + 1);
 				fileName = `${base}${index === 0 ? '' : `_${index + 1}`}.${extension(object)}`;
 			}
-			const relativePath = `${projectDirectory(project)}/${fileName}`;
+			const relativePath = `${directory}/${fileName}`;
 			const collisionKey = relativePath.normalize('NFC').toLocaleLowerCase('en-US');
 			if (occupied.has(collisionKey)) {
 				throw new ExportSnapshotInvariantError('DUPLICATE', 'Two export objects resolve to the same portable filename');
@@ -257,7 +288,7 @@ export function createExportWorker(deps: {
 									progress = { ...progress, skipped: result.skipped };
 									progress.currentProjectFiles[index] = { ...progress.currentProjectFiles[index]!, status: 'skipped' };
 									deps.logger.warn({ jobId: job.id, projectId: project.id, assetId: item.object.assetId,
-										representationId: item.object.id, relativePath: item.relativePath }, 'Export source missing; continuing');
+										representationId: item.object.id }, 'Export source missing; continuing');
 									continue;
 								}
 								if (!Number.isSafeInteger(source.sizeBytes) || source.sizeBytes < 0
