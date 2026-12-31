@@ -14,6 +14,7 @@ const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 20
 const pem = privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
 const repo = 'pcugame/pcugame.github.io-infra';
 const api = 'https://api.github.com';
+const identity = api + '/app';
 const install = api + '/repos/' + repo + '/installation';
 const issue = api + '/app/installations/42/access_tokens';
 const permissions = { contents: 'read', actions: 'read', statuses: 'write' };
@@ -35,12 +36,13 @@ test('app JWT and grant are confined to GitHub and one repository and refresh du
     calls.push(url);
     assert.equal(options.redirect, 'error');
     const auth = options.headers.Authorization;
-    if (url === install || url === issue) {
+    if (url === identity || url === install || url === issue) {
       const [header, claims, sig] = auth.slice('Bearer '.length).split('.');
       const decode = part => JSON.parse(Buffer.from(part, 'base64url'));
       assert.deepEqual(decode(header), { alg: 'RS256', typ: 'JWT' });
       assert.deepEqual(decode(claims), { iss: String(id), iat: time / 1000 - 60, exp: time / 1000 + 540 });
       assert.ok(verify('RSA-SHA256', Buffer.from(header + '.' + claims), publicKey, Buffer.from(sig, 'base64url')));
+      if (url === identity) return ok({ id, owner, permissions });
       if (url === install) return ok(installation);
       assert.equal(options.method, 'POST');
       assert.deepEqual(JSON.parse(options.body), { repositories: ['pcugame.github.io-infra'], permissions });
@@ -57,7 +59,7 @@ test('app JWT and grant are confined to GitHub and one repository and refresh du
   time += 59 * 60000;
   await query(path, status);
   const base = api + '/repos/' + repo;
-  assert.deepEqual(calls, [install, issue, base + '/actions/runs', base + path, install, issue, base + path]);
+  assert.deepEqual(calls, [identity, install, issue, base + '/actions/runs', base + path, identity, install, issue, base + path]);
   assert.equal(generation, 2);
 });
 
@@ -66,7 +68,9 @@ test('wrong owner, overbroad grants, missing permissions or expiry never reach t
     { permissions: { ...permissions, packages: 'read' } }, { id: 0 }]) {
     assert.throws(() => appCredential({ ...app, ...invalid }));
   }
-  for (const [changed, token] of [
+  for (const [changed, token, registered] of [
+    [{}, {}, { id: id + 1 }], [{}, {}, { owner: { login: 'other' } }],
+    [{}, {}, { permissions: { ...permissions, packages: 'read' } }],
     [{ app_id: 4 }], [{ repository_selection: 'all' }], [{ account: { login: 'other' } }],
     [{ suspended_at: '2026' }], [{ permissions: { statuses: 'write' } }],
     [{}, { expires_at: new Date(start).toISOString() }], [{}, { token: '' }],
@@ -78,11 +82,13 @@ test('wrong owner, overbroad grants, missing permissions or expiry never reach t
     const query = productionApi({ id, pem }, { now: () => start, pause: async () => {},
       fetchImpl: async url => {
         paths.push(url);
+        if (url === identity) return ok({ id, owner, permissions, ...registered });
         if (url === install) return ok({ ...installation, ...changed });
         return ok({ ...issued(start, 'this-is-private'), ...token });
       } });
     await assert.rejects(query('/actions/runs'), /GitHub App|fresh token/);
-    assert.ok(paths.every(path => path === install || path === issue));
+    if (registered) assert.deepEqual(paths, [identity]);
+    assert.ok(paths.every(path => path === identity || path === install || path === issue));
   }
   assert.throws(() => productionApi({ id, pem: 'secret' }), /Invalid production GitHub App/);
 });
@@ -121,7 +127,7 @@ test('one-time registration requires the local session, ignores foreign apps and
   const cookie = page.headers['set-cookie'][0].split(';')[0];
   const manifest = JSON.parse(page.body.match(/name="manifest" value='([^']+)'/)[1]);
   assert.equal(manifest.public, false);
-  assert.equal(manifest.hook_attributes.active, false);
+  assert.deepEqual(manifest.hook_attributes, { active: false, url: 'https://pcugame.github.io/' });
   assert.equal(manifest.redirect_url, origin + '/return');
   assert.deepEqual(manifest.default_permissions, permissions);
   const path = '/return?code=test-code123&state=' + state;
@@ -147,6 +153,7 @@ test('import never writes a secret until the installation, repository and workfl
   const sealed = '-----BEGIN PGP MESSAGE-----\nfixture';
   const open = () => JSON.stringify({ id, pem, other: 'discard' });
   const repoInfo = { full_name: repo, default_branch: 'master', archived: false };
+  const workflow = { path: '.github/workflows/release-api-cutover.yml', state: 'active' };
   await assert.rejects(importApp(pem, home, open), /armored/);
   await assert.rejects(importApp(sealed, home, () => 'unsafe text'), /decrypt/);
   await assert.rejects(importApp(sealed, home, open, () => async () => ({ ...repoInfo, archived: true })), /repository/);
@@ -154,11 +161,15 @@ test('import never writes a secret until the installation, repository and workfl
     if (path) throw new Error('access denied');
     return repoInfo;
   }), /access denied/);
+  for (const invalid of [{ state: 'disabled_manually' }, { path: '.github/workflows/other.yml' }]) {
+    await assert.rejects(importApp(sealed, home, open, () => async path =>
+      path ? { ...workflow, ...invalid } : repoInfo), /active production workflow/);
+  }
   assert.equal(existsSync(target), false);
   const paths = [];
   const active = await importApp(sealed, home, open, credential => {
     assert.deepEqual(credential, { id, pem });
-    return async path => { paths.push(path); return repoInfo; };
+    return async path => { paths.push(path); return path ? workflow : repoInfo; };
   });
   assert.equal(active, id);
   assert.deepEqual(paths, ['', '/actions/workflows/release-api-cutover.yml']);
