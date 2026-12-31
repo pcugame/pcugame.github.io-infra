@@ -117,7 +117,7 @@ const projectSubmissionInclude = {
   where: { required: true },
 		orderBy: { slot: 'asc' as const },
 		include: { uploadSession: { select: {
-			id: true, generation: true, sourceIdentityAlgorithm: true, sourceIdentity: true,
+			id: true, generation: true, state: true, sourceIdentityAlgorithm: true, sourceIdentity: true,
 		} } },
 	},
 } as const satisfies Prisma.ProjectSubmissionInclude;
@@ -136,7 +136,7 @@ const webglDeletionSnapshotSelect = {
 	},
 } as const satisfies Prisma.WebglDeploymentSelect;
 
-const canonicalActiveUploadStates = ['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING'] as const;
+const canonicalActiveUploadStates = ['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING', 'AWAITING_REVIEW'] as const;
 
 export type FindProjectsForUserOptions = {
 	page: number;

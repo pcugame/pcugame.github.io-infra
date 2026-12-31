@@ -98,7 +98,12 @@ class RuntimeCheck(unittest.TestCase):
         self.assertEqual(self.run_check().returncode, 2)
 
     def test_playback_renditions_flag_is_optional_and_shared_by_apps(self):
-        key = 'VIDEO_PLAYBACK_RENDITIONS_ENABLED'
+        self.check_optional_flag('VIDEO_PLAYBACK_RENDITIONS_ENABLED')
+
+    def test_build_review_flag_is_optional_and_shared_by_apps(self):
+        self.check_optional_flag('BUILD_PACKAGE_REVIEW_ENABLED')
+
+    def check_optional_flag(self, key):
         self.scopes[0].pop(key)
         for index in range(len(CHECK['APP_NAMES'])):
             self.change(index, key)

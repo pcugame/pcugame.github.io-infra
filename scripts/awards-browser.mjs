@@ -36,10 +36,13 @@ try {
  await page.getByRole('button', {name:'다시 조회'}).click();
  await details.getByLabel('상 이름',{exact:true}).press('Escape');
  assert.equal(await details.getByLabel('상 이름',{exact:true}).inputValue(),'Gold');
- await details.getByRole('button', {name:'브론즈',exact:true}).click();
- await page.waitForFunction(() => document.querySelector('.award-card__identity svg')?.getAttribute('stroke') === '#e0ac7a');
+ await details.getByLabel('색상 코드', {exact:true}).fill('#E0AC7A');
+ await details.getByRole('button', { name:'색상 저장', exact:true }).click();
+ await page.waitForFunction(() => document.querySelector('.award-card__identity svg')?.getAttribute('stroke')?.toUpperCase() === '#E0AC7A');
  await details.getByRole('button', {name:'커스텀',exact:true}).click();
- await page.getByLabel('Gold 이미지 파일', {exact:true}).setInputFiles({name:'browser-award.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64')});
+ const chooser = page.waitForEvent('filechooser');
+ await details.getByRole('button', {name:'업로드',exact:true}).click();
+ await (await chooser).setFiles({name:'browser-award.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64')});
  await details.getByRole('button', {name:'browser-award.png 적용',exact:true}).waitFor();
  await page.getByRole('dialog', {name: /커스텀 아이콘 업로드/}).waitFor({state:'hidden'});
  await details.getByRole('button', {name:'browser-award.png 적용',exact:true}).click();

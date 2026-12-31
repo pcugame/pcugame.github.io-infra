@@ -234,6 +234,7 @@ export const ProjectAttachmentSchema = z.object({
 
 /** Optional capability fields preserve web-first deployment compatibility. */
 export const PublicUploadConfigSchema = z.object({
+	buildPackageReviewEnabled: z.boolean().optional(),
 	materialMaxCount: PositiveIntegerSchema.optional(),
 	materialMaxBytes: PositiveIntegerSchema.optional(),
 }).strict();
@@ -440,6 +441,7 @@ export const SubmitProjectResponseSchema = z.object({
 		clientToken: z.string(),
 		required: z.literal(true),
 		state: z.enum(['EXPECTED', 'UPLOADING', 'VERIFYING', 'READY', 'FAILED', 'CANCELLED']),
+		awaitingReview: z.boolean().optional(),
 		sessionId: z.string().uuid().optional(),
 		generation: PositiveIntegerSchema.optional(),
 		failureReason: z.string().optional(),

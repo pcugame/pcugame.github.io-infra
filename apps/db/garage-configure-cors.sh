@@ -16,7 +16,7 @@ case "$policy_kind" in
   protected)
     allowed_methods='["PUT", "HEAD"]'
     allowed_headers='["content-type", "x-amz-content-sha256", "x-amz-date", "x-amz-security-token", "x-amz-user-agent", "x-amz-checksum-crc32", "x-amz-checksum-crc32c", "x-amz-checksum-sha1", "x-amz-checksum-sha256"]'
-    expose_headers='["ETag"]'
+    expose_headers='["ETag", "Retry-After"]'
     ;;
   public)
     allowed_methods='["GET", "HEAD"]'

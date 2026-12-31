@@ -282,15 +282,64 @@ already committed the exact durable abort task. Verify the task remains queued a
 the worker is progressing; those failures do not by themselves invalidate the
 already committed business response.
 
+## Browser uploads and storage checks
+
+The web client uses the [Uppy React hooks](https://uppy.io/docs/react/) for
+file selection and [XHR Upload](https://uppy.io/docs/xhr-upload/) for signed
+PUT requests. Uppy runs in the browser. It needs no Companion service or
+vendor account. The application owns the durable session, checksums and
+receipt manifest. New project submissions stage selected files locally
+until the user starts the upload.
+
+On resume, list the stored parts through the session status endpoint. The
+browser requests signatures for up to eight missing parts at a time and runs
+up to two PUTs concurrently per file. Preserve the signed headers exactly.
+Reapply the protected bucket CORS policy with the Garage init job after
+upgrading. Check the PUT preflight and exposed `ETag` and `Retry-After` headers
+from the web origin. A successful PUT without an accessible ETag cannot
+complete the session. The browser honors an exposed retry delay on a storage
+429. If the proxy rejects a request before Garage can send CORS headers, the
+browser reports a network failure and the client uses bounded backoff.
+A storage 401 or 403 refreshes
+the affected signatures within the session's refresh budget. Confirmed
+parts are reused and completion sends receipts in part-number order.
+Wait for `READY` before treating an upload as usable.
+
+Application PostgreSQL connections set `timezone=UTC` at startup and preserve
+existing connection options such as `search_path`. This keeps UTC timestamps
+in Prisma `DateTime` columns comparable to `clock_timestamp()` even when the
+server defaults to local time. Check the effective session time zone if
+allocations expire immediately or workers unexpectedly lose a validation lease.
+
+### Upload compatibility during release
+
+The API starts before the new Pages build is published. The nine project and
+exhibition creation URLs used by the `ccd8f4ba` web client remain available.
+The server derives owner and kind from each URL, requires the existing
+`clientUploadId` and validates the same source identity as the unified create
+route. Retrying either way returns the same durable session. Signing, completion,
+status and cancellation continue to use the shared session URLs. Keep these
+routes through the transition for users with an open tab or a pending retry.
+
 ## Recovering a lost direct-upload creation response
 
-Canonical direct-upload POST requests accept an optional `clientUploadId` UUID.
-A client adopting recovery must generate and persist this ID with the complete
-request **before** sending it. Retries of the same logical upload reuse the ID
-and request; an intentional new upload uses a new ID, even for identical bytes.
-Neither a screen registry `operationKey` nor the source identity/file hash is
-this ID. Requests without it retain their previous behavior during rollout and
-cannot recover an unknown session ID.
+Send JSON to `POST /api/admin/direct-asset-upload-sessions` for every asset.
+Include `owner` (a `type` of `PROJECT` or `EXHIBITION` and a positive `id`),
+`kind`, a `clientUploadId` UUID and the file metadata and source proof defined
+by `DirectAssetUploadCreateRequestSchema`. Only `IMAGE` and `POSTER` support
+exhibition ownership. `voteId` belongs to an exhibition poster and a
+`submissionItem` belongs to a project.
+
+Deploy the API and web client together. The previous per-kind create URLs
+are retired. Refresh tabs running the previous client before starting a new
+upload. Status, recovery lookup, part signing, completion and cancellation
+retain their URLs and existing session IDs. The stored recovery record keeps
+the owner and kind next to the request so a reload can reconstruct the new body.
+
+Persist the ID and request **before** sending it. Reuse both when retrying
+the same logical operation. Start an intentional new upload with a new ID,
+even for identical bytes. Keep this ID separate from the screen's operation
+key and from the source identity.
 
 The durable identity is `(authenticated user, clientUploadId)` across all direct
 upload kinds and owners, including exhibition/voting posters and submissions.
@@ -346,3 +395,85 @@ only to new identities because PostgreSQL permits multiple NULLs; there is no
 legacy identity reconciliation. Do not modify historical migrations or bypass
 forward recovery after a migration attempt. This contract does not change worker,
 submission, or deployment ownership.
+
+## Multi-engine game and web build review
+
+The API retains the existing `GAME` and `WEBGL` kinds and direct multipart uploads.
+`BUILD_PACKAGE_REVIEW_ENABLED` defaults to `false`. With the flag off, new jobs
+use the previous GAME ZIP and Unity WebGL layout rules. The worker still leaves
+previously reviewed generations for a review-enabled worker.
+
+### Deployment and recovery
+
+1. Back up the database and use the normal release migration gates. Ship both
+   `20261016000000_build_review_state_expand` and `20261016000100_build_review_expand`
+   before any updated API or worker starts, even if review is initially off. The
+   first commits the enum value used by the second. The second adds reviews,
+   binds file access grants to reviews, replaces the active slot index and updates
+   the submission trigger. Plan a window for the index rebuild and table locks.
+   Check the applied migration names. Later migration timestamps can already be
+   present on an upgraded Uppy installation.
+2. Keep Prisma connections on UTC. The existing adapter appends `-c timezone=UTC`
+   to the connection options. Worker leases compare database time against UTC
+   timestamps. Check the connection setting if valid jobs immediately lose leases.
+3. Deploy the API image, GAME validation worker, WebGL worker and other consumers
+   together. Confirm the [UE inspector](../tools/ue-inspector/README.md) check
+   passed for the release image on your target architecture. Deploy a web client
+   that recognizes `AWAITING_REVIEW`. Old workers
+   can claim an approved `VERIFYING` session without the new checks. Drain them
+   before switching the common runtime setting to `BUILD_PACKAGE_REVIEW_ENABLED=true`.
+   Verify `GET /api/public/upload-config` returns `buildPackageReviewEnabled: true`.
+4. Verify that a known Unity ZIP still works. Submit a test ZIP with two canvas
+   HTML files, observe the review queue, choose an entry, and check that only a
+   new successful validation makes the asset ready. Exercise rejection and
+   cancellation with disposable test data. Dedicated browser playback also needs
+   `WEBGL_PLAY_ENABLED` and the configured isolated asset origin and gateway.
+   External connection approval remains a separate operation.
+5. To disable new inspections, pause intake and finish pending decisions while
+   all workers still support review. Wait for approved generations to leave
+   `VERIFYING`. If the setting was disabled early, enable the same release on the
+   worker fleet again and let validation resume. Leave the expanded database
+   intact. Use forward recovery after a migration attempt. Never mark a source
+   READY manually or remove a protected source to release a slot.
+
+Use this read-only query to identify held jobs and approved rechecks.
+
+```sql
+SELECT s.id, s.project_id, s.kind, s.generation, s.state,
+       r.decision, r.created_at, r.decided_at, s.validation_lease_until
+FROM asset_upload_sessions AS s
+LEFT JOIN build_reviews AS r ON r.session_id = s.id AND r.generation = s.generation
+WHERE s.state = 'AWAITING_REVIEW'
+   OR (s.state = 'VERIFYING' AND r.decision = 'APPROVED')
+ORDER BY r.created_at;
+```
+
+### Operator decisions
+
+- `PASS` means the structural checks recognized a supported export. `REVIEW`
+  releases the worker lease and holds the immutable source without expiring it
+  under the ordinary upload TTL. The submission item remains `VERIFYING` and
+  carries `awaitingReview`. Students can return to the saved draft. Monitor the
+  oldest pending review and protected bucket space.
+- ADMIN and OPERATOR can open `/admin/build-reviews` or the project-specific
+  panel. The queue shows the oldest 100 requests. Inspect the evidence, file
+  list and entry candidates. Approval and rejection both require a reason.
+  The student sees the rejection reason. Never open untrusted executables on
+  an operator workstation. Structure checks do not establish malware safety.
+- Request a protected source through the panel. The file service accepts the
+  explicit review download target and rechecks the staff session, source,
+  generation, ban and pending decision on issue, renewal and gateway access.
+  Downloads use a short-lived file token. Do not share it or copy it into logs.
+- Approval returns that generation to `VERIFYING`. The worker streams the same
+  original again, checks identity, ZIP bounds, entry and required resources, and
+  commits through the existing project and generation checks. Draft web files
+  stay protected until the normal publication job copies them. A review cannot
+  authorize a different file, bypass an explicit structural rejection, approve
+  external network origins or publish a draft directly.
+- Rejection or owner cancellation releases the slot and queues durable cleanup.
+  A confirmed rejection allows an explicit replacement ZIP. Repeating the same
+  decision is idempotent. On HTTP 409 refresh the record before deciding again.
+  Infrastructure failures use the existing worker retry and retention policy.
+
+See [validation scope and local checks](architecture/upload-validation.md#다중-엔진-빌드-검사)
+for fixtures and the limits of the current engine adapters.

@@ -124,6 +124,7 @@ const envSchema = z
     // Session-lifetime replacement capability allowance.  Initial issuance is
     // always permitted for every multipart part; only re-issuance spends this.
     DIRECT_UPLOAD_PART_URL_REFRESH_MAX: z.coerce.number().int().min(0).max(1024).default(64),
+    BUILD_PACKAGE_REVIEW_ENABLED: z.enum(['true', 'false']).default('false').transform(value => value === 'true'),
     DIRECT_UPLOAD_WORKER_TEMP_ROOT: z.string().default('/tmp/pcu-direct-upload'),
     DIRECT_UPLOAD_WORKER_TEMP_MAX_MB: z.coerce.number().int().positive().default(6144),
     DIRECT_UPLOAD_WORKER_POLL_MS: z.coerce.number().int().min(100).default(5_000),

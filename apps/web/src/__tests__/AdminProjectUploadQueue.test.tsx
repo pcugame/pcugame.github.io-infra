@@ -524,10 +524,10 @@ it('studio stages removal and undo in the menu without calling the server', () =
  const remove = vi.spyOn(adminAssetApi, 'remove').mockResolvedValue();
  setup(true, project, true);
  fireEvent.click(screen.getByRole('tab', { name: /^동영상/ }));
- fireEvent.click(screen.getByRole('button', { name: 'existing.mp4 더보기' }));
+ fireEvent.keyDown(screen.getByRole('button', { name: 'existing.mp4 더보기' }), { key: 'Enter' });
  fireEvent.click(screen.getByRole('menuitem', { name: '삭제' }));
  expect(screen.getByText(/상태 확인 중 · 삭제 예정/)).toBeTruthy();
- fireEvent.click(screen.getByRole('button', { name: 'existing.mp4 더보기' }));
+ fireEvent.keyDown(screen.getByRole('button', { name: 'existing.mp4 더보기' }), { key: 'Enter' });
  fireEvent.click(screen.getByRole('menuitem', { name: '삭제 취소' }));
  expect(remove).not.toHaveBeenCalled();
  expect(screen.queryByText(/삭제 예정/)).toBeNull();

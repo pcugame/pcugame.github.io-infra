@@ -11,6 +11,7 @@
     "scripts/backfill-canonical-assets.ts",
     "scripts/preflight-canonical-contract.ts",
     "scripts/release-migrate.ts",
+    "scripts/rehearse-build-review.ts",
     "scripts/snapshot-garage-inventory.ts",
     "scripts/verify-cutover-report.ts",
     "scripts/correct-canonical-assets.ts",

@@ -48,6 +48,16 @@ export function handleAccess(ctx: MockContext, pathname: string, method: string,
   allowMethod(method, 'POST');
   const value = bodyObject(options).url;
   if (typeof value !== 'string') missing('Invalid file URL');
+  const review = /^\/api\/admin\/build-reviews\/([^/]+)\/download$/.exec(new URL(value, 'http://mock.local').pathname);
+  if (review) {
+    ctx.requireAdmin();
+    const session = Object.values(ctx.state.sessions).find(item => item.buildReview?.id === review[1]);
+    if (!session || session.state !== 'AWAITING_REVIEW' || session.buildReview?.decision !== 'PENDING') forbidden();
+    const file = session.previewBlob ?? missing('개발용 원본 다운로드는 1 MiB 이하 파일만 지원합니다.');
+    const url = URL.createObjectURL(file);
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    return { url, token: null, expiresAt: null };
+  }
   const owner = locate(ctx, value) ?? missing('Unknown mock media URL');
   authorize(ctx, owner);
   const publicCtx = { ...ctx, user: null } as MockContext;

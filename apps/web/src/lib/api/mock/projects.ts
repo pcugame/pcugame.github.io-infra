@@ -42,7 +42,7 @@ function methodAllowed(method:string, allowed:string[]) { if(!allowed.includes(m
 function orderedProjects(ctx:MockContext) { return Object.values(ctx.state.projects).sort((a,b)=>compareMockProjects(ctx,a,b)); }
 function requiredAssets(ctx: MockContext, p: MockProject): ProjectRequiredAssets {
  const sessions = Object.values(ctx.state.sessions).filter(session => session.owner.type === 'PROJECT' && session.owner.id === p.id).reverse();
- const activeKinds = new Set(sessions.filter(session => ['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING'].includes(session.state)).map(session => session.kind));
+ const activeKinds = new Set(sessions.filter(session => ['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING', 'AWAITING_REVIEW'].includes(session.state)).map(session => session.kind));
  const latest = new Map<string, string>();
  for (const session of sessions) if (!latest.has(session.kind)) latest.set(session.kind, session.state);
  const failedKinds = new Set([...latest].filter(([, state]) => state === 'REJECTED').map(([kind]) => kind));

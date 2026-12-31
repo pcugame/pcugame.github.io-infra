@@ -107,7 +107,8 @@ export function useProjectUploadQueue(
 		attachments: project.attachments?.filter((asset) => !removals.includes(asset.assetId) && !deleted.current.has(asset.assetId)),
 	};
 	const issues = uploadQueueIssues(entries, effectiveProject, limits, materialLimits);
-	const active = entries.find((entry) => entry.status === 'active');
+	const active = entries.find((entry) => entry.status === 'active'
+		&& !uploads.getSnapshot().some(row => row.id === entry.uploadId && row.phase === 'review'));
 	const pending = entries.filter((entry) => entry.status === 'pending' || entry.status === 'active');
 	const validationError = pending.some((entry) => entry.kind === 'ZIP')
 		? 'ZIP 파일의 용도를 선택해 주세요.'
@@ -183,6 +184,7 @@ export function useProjectUploadQueue(
 			uploads.sync(specs);
 			await uploads.start(chosen.map(entry => entry.uploadId));
 			checkInterrupted();
+			if (uploads.getSnapshot().some(row => row.phase === 'review')) return 'review' as const;
 			if (uploads.getSnapshot().some(row => row.phase !== 'ready')) throw new Error('미완료 파일이 있습니다. 해당 파일을 재시도해 주세요.');
 			if (refreshNeeded.current) await refresh();
 			for (const id of removals) {
@@ -246,6 +248,7 @@ export function useProjectUploadQueue(
 		posterError,
 		refreshError,
 		materialLimits,
+		multiEngine: config.data?.buildPackageReviewEnabled === true,
 		configUnavailable: !materialLimits,
 		configLoading: config.isFetching,
 		retryConfig: () => void config.refetch(),

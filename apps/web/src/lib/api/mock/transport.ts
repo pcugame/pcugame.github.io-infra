@@ -133,7 +133,7 @@ function successStatus(pathname: string, method: string): number {
     || /^\/api\/me\/projects\/\d+\/(change-requests|webgl-network-requests(?:\/batch)?)$/.test(pathname)
     || /^\/api\/admin\/projects\/\d+\/members$/.test(pathname)
     || pathname === '/api/admin/banned-ips'
-    || /^\/api\/admin\/(projects|exhibitions)\/\d+\/direct-(game|webgl|video|image|poster|document|attachment)-upload-sessions$/.test(pathname)
+    || pathname === '/api/admin/direct-asset-upload-sessions'
     ? 201 : 200;
 }
 function responseError(error: MockHttpError, headers?: HeadersInit): Response {

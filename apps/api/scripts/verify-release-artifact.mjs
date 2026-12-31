@@ -10,7 +10,7 @@ const productionEntries = [
   'dist/server.js',
   ...['game-validation', 'webgl', 'video', 'image', 'export', 'project-publication']
     .map(worker => `dist/${worker}-worker.js`),
-  ...['release-migrate', 'snapshot-garage-inventory']
+  ...['release-migrate', 'rehearse-build-review', 'snapshot-garage-inventory']
     .map(cli => `dist-release/scripts/${cli}.js`),
 ];
 

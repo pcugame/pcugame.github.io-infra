@@ -33,13 +33,15 @@ describe('MyProjectsPage capabilities', () => {
     mocks.list.mockResolvedValue({ items: [{ id: 4, title: '열린 작품', slug: 'open', year: 2026, isIncomplete: false, status: 'PUBLISHED', memberNames: [], memberStudentIds: [], updatedAt: '2026-09-09T00:00:00.000Z', canEdit: true, canDelete: true, canRequestChange: true }], pagination: {} });
     mocks.listMine.mockResolvedValue({ items: [], total: 0 });
     mocks.delete.mockResolvedValue(undefined);
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     renderPage();
     await screen.findAllByText('열린 작품');
     fireEvent.click(screen.getAllByRole('button', { name: '삭제' })[0]!);
     expect(mocks.delete).not.toHaveBeenCalled();
-    confirm.mockReturnValue(true);
+    expect(screen.getByRole('alertdialog').textContent).toContain('열린 작품');
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    expect(mocks.delete).not.toHaveBeenCalled();
     fireEvent.click(screen.getAllByRole('button', { name: '삭제' })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: '작품 삭제' }));
     await waitFor(() => expect(mocks.delete).toHaveBeenCalledWith(4));
     await waitFor(() => expect(mocks.list.mock.calls.length).toBeGreaterThan(1));
   });

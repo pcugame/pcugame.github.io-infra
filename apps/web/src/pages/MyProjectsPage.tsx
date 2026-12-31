@@ -1,3 +1,4 @@
+import { useConfirmation } from '../components/ui/useConfirmation';
 import { StatusBadge } from '../components/ui';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -7,6 +8,7 @@ import { queryKeys } from '../lib/query';
 import { LoadingSpinner, ErrorMessage, EmptyState } from '../components/common';
 
 export default function MyProjectsPage() {
+	const { requestConfirmation, confirmation } = useConfirmation();
 	const queryClient = useQueryClient();
 	const { data, isLoading, error, refetch } = useQuery({
 		queryKey: queryKeys.adminProjectsList({ page: 1, limit: 100 }),
@@ -21,9 +23,11 @@ export default function MyProjectsPage() {
 		queryFn: () => changeRequestApi.listMine({ limit: 20 }),
 	});
 	const deleteProject = (id: number, title: string) => {
-		if (window.confirm(`“${title}” 작품을 삭제하시겠습니까?\n\n삭제된 작품과 연결된 파일은 복구할 수 없습니다.`)) {
-			deleteMutation.mutate(id);
-		}
+		requestConfirmation({
+			title: `“${title}” 작품을 삭제하시겠습니까?`,
+			description: '삭제된 작품과 연결된 파일은 복구할 수 없습니다.',
+			action: '작품 삭제', destructive: true, onConfirm: () => deleteMutation.mutate(id),
+		});
 	};
 
 	if (isLoading) return <LoadingSpinner />;
@@ -33,6 +37,7 @@ export default function MyProjectsPage() {
 
 	return (
 		<div className="admin-projects-page">
+			{confirmation}
 			<div className="admin-page-header">
 				<div className="admin-page-header__text">
 					<span className="admin-page-header__eyebrow">My Projects</span>

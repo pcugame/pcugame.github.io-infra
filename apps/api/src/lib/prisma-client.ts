@@ -6,22 +6,19 @@ type PrismaClientOptions = Omit<
   'adapter' | 'accelerateUrl'
 >;
 
-function schemaFromDatabaseUrl(url: string): string | undefined {
-  try {
-    return new URL(url).searchParams.get('schema') ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function createPrismaAdapter(databaseUrl: string): PrismaPg {
+  const url = new URL(databaseUrl);
+  // Prisma DateTime columns store UTC without a time zone. Use UTC for
+  // comparisons with clock_timestamp() and keep any configured search_path.
+  const options = url.searchParams.get('options') ?? process.env['PGOPTIONS'];
+  url.searchParams.set('options', [options, '-c timezone=UTC'].filter(Boolean).join(' '));
   return new PrismaPg(
     {
-      connectionString: databaseUrl,
+      connectionString: url.toString(),
       connectionTimeoutMillis: 5_000,
       idleTimeoutMillis: 300_000,
     },
-    { schema: schemaFromDatabaseUrl(databaseUrl) },
+    { schema: url.searchParams.get('schema') ?? undefined },
   );
 }
 

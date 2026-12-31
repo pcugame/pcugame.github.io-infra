@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { crc32 } from 'node:zlib';
 import { sourceIdentityRoot, SOURCE_IDENTITY_BLOCK_SIZE_BYTES } from '../../modules/admin/game-upload/source-identity.js';
 import type { AssetUploadSessionRecord } from '../../modules/asset-upload/ports.js';
 
@@ -6,12 +7,7 @@ import type { AssetUploadSessionRecord } from '../../modules/asset-upload/ports.
 export function gameZip(): Buffer {
 	const name = Buffer.from('game.exe');
 	const data = Buffer.from('game contents');
-	let crc = 0xffffffff;
-	for (const byte of data) {
-		crc ^= byte;
-		for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
-	}
-	crc = (crc ^ 0xffffffff) >>> 0;
+	const crc = crc32(data);
 	const local = Buffer.alloc(30);
 	local.writeUInt32LE(0x04034b50); local.writeUInt16LE(20, 4);
 	local.writeUInt32LE(crc, 14); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22);

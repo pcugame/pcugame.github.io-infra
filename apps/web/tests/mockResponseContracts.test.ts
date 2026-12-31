@@ -115,8 +115,8 @@ describe('all-surface mock HTTP response contracts', () => {
     await selectMockUser('ADMIN');await setMockControls({worker:'paused'});
     const file=new File(['contract bytes'],kind==='GAME'||kind==='WEBGL'?'game.zip':kind==='VIDEO'?'demo.webm':kind==='POSTER'||kind==='IMAGE'?'image.png':'readme.txt');
     const identity=await createFileSourceIdentity(file);
-    const path=`/api/admin/projects/1/direct-${kind.toLowerCase()}-upload-sessions`;
-    const created=await checked('POST',path,{originalName:file.name,totalBytes:file.size,...identity});
+    const path=`/api/admin/direct-asset-upload-sessions`;
+    const created=await checked('POST',path,{owner:{type:'PROJECT',id:1},kind,clientUploadId:crypto.randomUUID(),originalName:file.name,totalBytes:file.size,...identity});
     expect(created.status).toBe(201); const data=(await created.json()).data as {sessionId:string;generation:number};
     const bytes=await file.arrayBuffer();const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
     const checksum=btoa(String.fromCharCode(...digest));

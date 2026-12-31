@@ -18,7 +18,7 @@ function Harness({ configured = true, enabled = true }) {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 const file = (name: string, size = 3) => new File([new Uint8Array(size)], name);
 function area(name: string) { fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${name}`) })); return screen.getByRole('group', { name: new RegExp(`^${name} ·`) }); }
-function remove(name: string) { fireEvent.click(screen.getByRole('button', { name: `${name} 더보기` })); fireEvent.click(screen.getByRole('menuitem', { name: '선택 취소' })); }
+function remove(name: string) { fireEvent.keyDown(screen.getByRole('button', { name: `${name} 더보기` }), { key: 'Enter' }); fireEvent.click(screen.getByRole('menuitem', { name: '선택 취소' })); }
 function choose(name: string, files: File[], drop = false) {
 	const zone = area(name);
 	if (drop) fireEvent.drop(zone, { dataTransfer: { files, types: ['Files'] } });

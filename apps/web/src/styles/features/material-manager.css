@@ -12,8 +12,28 @@
 .material-panel__heading h3 span { font-weight: 400; color: var(--color-text-muted); font-size: .85rem; }
 .material-panel__heading > div { display: flex; align-items: center; gap: .35rem; flex-shrink: 0; }
 .material-panel .field-hint, .material-panel .field-error { overflow-wrap: anywhere; }
-.material-panel__empty { display: grid; justify-items: center; align-content: center; min-height: 12rem; padding: 1rem; background: color-mix(in srgb, var(--color-primary) 3%, transparent); border-radius: .5rem; color: var(--color-text-muted); }
-.material-panel__empty p { font-size: .85rem; text-align: center; }
+.material-panel__empty {
+ display: grid;
+ justify-items: center;
+ align-content: center;
+ gap: .45rem;
+ width: 100%;
+ min-height: 12rem;
+ margin-block-start: .75rem;
+ padding: 1rem;
+ border: 1px dashed color-mix(in srgb, var(--color-primary) 55%, var(--color-border));
+ border-radius: var(--radius);
+ color: var(--color-primary);
+ background: color-mix(in srgb, var(--color-primary) 3%, transparent);
+ font: inherit;
+ cursor: pointer;
+}
+.material-panel__empty span { font-size: .85rem; color: var(--color-text-muted); }
+.material-panel__empty:enabled:is(:hover, :focus-visible) {
+ background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+ border-color: currentColor;
+}
+.material-panel__empty:disabled { cursor: default; opacity: .65; }
 .material-panel__drop { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; pointer-events: none; border: 2px dashed var(--color-primary); border-radius: .5rem; background: color-mix(in srgb, var(--color-surface) 92%, transparent); color: var(--color-primary); }
 .material-file { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) auto auto; align-items: center; gap: .4rem .6rem; padding: .85rem 0; border-bottom: 1px solid var(--color-border); min-width: 0; }
 .material-file__icon { grid-column: 1; grid-row: 1 / 3; align-self: start; color: var(--color-text-muted); }
@@ -25,11 +45,21 @@
 .material-file__details p { overflow-wrap: anywhere; margin: .4rem 0; }
 .material-file__progress { grid-column: 2 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; font-size: .75rem; color: var(--color-text-muted); }
 .material-file__meter { width: 8rem; max-width: 100%; }
-.material-file__menu { position: relative; }
-.material-file__menu-items { position: absolute; right: 0; top: 100%; z-index: 10; min-width: 9rem; max-width: 14rem; border: 1px solid var(--color-border); border-radius: .4rem; padding: .3rem; background: var(--color-surface); box-shadow: 0 .35rem 1rem #0002; }
-.material-file__menu-items button { display: block; width: 100%; border: 0; padding: .65rem .7rem; background: transparent; color: var(--color-text); font: inherit; font-size: .85rem; text-align: left; cursor: pointer; }
-.material-file__menu-items button:hover, .material-file__menu-items button:focus-visible { background: color-mix(in srgb, var(--color-primary) 10%, transparent); }
-.material-file__menu-items button:disabled { opacity: .5; cursor: default; }
+.material-file__menu-items {
+ z-index: 2100;
+ min-width: 9rem;
+ max-width: min(14rem, var(--radix-dropdown-menu-content-available-width));
+ max-height: var(--radix-dropdown-menu-content-available-height);
+ overflow-y: auto;
+ border: 1px solid var(--color-border);
+ border-radius: .4rem;
+ padding: .3rem;
+ background: var(--color-surface);
+ box-shadow: 0 .35rem 1rem #0002;
+}
+.material-file__menu-items [role="menuitem"] { padding: .65rem .7rem; color: var(--color-text); font-size: .85rem; cursor: pointer; }
+.material-file__menu-items [data-highlighted] { outline: none; background: color-mix(in srgb, var(--color-primary) 10%, transparent); }
+.material-file__menu-items [data-disabled] { opacity: .5; cursor: default; }
 .material-file__more { min-width: 2.3rem; min-height: 2.3rem; padding: .35rem; }
 .material-file__icon img { width: 2rem; height: 2.5rem; object-fit: cover; border-radius: .15rem; }
 .material-file__icon .btn { padding: 0; border: 0; background: transparent; }

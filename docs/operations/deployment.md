@@ -73,6 +73,15 @@ Web의 test·lint·build와 Pages 접근 검사를 수행한다. 서버의 `pref
 
 이전 Pages 소스와 실행 중인 앱의 복구 정보를 보관한 후 [deploy.sh](../../server/deploy.sh)의 `drain`으로 API·모든 worker를 중지하고 실제 중지 상태를 확인한다. PostgreSQL은 이 단계에서 유지한다. 이어 `pg_dump -Fc`로 쓰기가 중지된 DB를 추가 백업하고 SHA-256을 기록한다. 백업은 서버 `${DEPLOY_DIR}/backups`에 보관한다. DB dump에는 Garage 객체의 파일 내용이 포함되지 않는다.
 
+### 빌드 검토 스키마 사전 검증
+
+일반 배포 중 온라인 백업을 복원한 직후에 검토용 마이그레이션을 예행한다. 별도 `snapshot` 작업은 백업과 복원 검증만 수행한다. 운영 DB 접속 정보와 백업 볼륨은 예행 SQL을 생성하는 이미지에 전달하지 않는다. 검증한 이미지가 네트워크 없이 적용 이력만 읽어 두 마이그레이션 파일을 선택하고, 격리된 PostgreSQL의 `snapshot_restore` 데이터베이스에서만 SQL을 실행한다.
+
+- 기존 업로드 인덱스가 보장한 활성 상태에 `AWAITING_REVIEW`를 추가한다. 새 enum 값은 기존 행에 존재할 수 없고 기존 완료 행과 원본 경로는 바꾸지 않는다. 기존 인덱스 교체와 트리거 변경은 두 번째 마이그레이션의 한 트랜잭션 안에서 실행한다.
+- 두 변경이 완료되기 전에는 다른 미적용 SQL이나 미해결 실패 이력이 발견되면 중지한다. enum만 커밋된 경우 남은 확장만 예행한다. 이미 둘 다 기록된 경우 재실행하지 않는다.
+- 기존 테이블마다 행 수가 유지되고, 검토 테이블이 비어 있고, 기존 파일 토큰의 검토 참조가 비어 있으며 인덱스와 트리거가 검토 상태를 처리하는지 확인한다. `build_review_rehearsal_verified` 또는 `build_review_already_applied` 결과가 없으면 API와 워커를 중단하지 않는다.
+- 실패한 경우 백업 디렉터리의 `receipt.json`, `rehearsal-plan.stderr`, `build-review-rehearsal.stderr`를 서버에서 확인한다. 원래 서비스와 검증된 백업은 유지한다. 예행 결과로 운영 DB의 적용 이력을 수동 변경하지 않는다.
+
 ### Migration
 
 `migrate` 단계는 먼저 `release-migrate status`를 실행한다. 이어 `release-recovery.mjs mark-migration`으로 `${DEPLOY_DIR}/cutover-state/recovery-${RELEASE_RUN_KEY}/migration-attempted`를 생성하고 파일·디렉터리를 fsync한 후 `release-migrate apply-contract`를 호출한다. `RELEASE_RUN_KEY`는 workflow run ID와 run attempt의 조합이다.
@@ -94,6 +103,10 @@ Pages 대상과 쓰기 권한을 다시 검사하고, 준비한 `apps/web/dist`�
 게시 후 `smoke` 단계는 운영 Web의 `release-sha.txt`가 이번 source SHA인지 최대 5분 동안 확인한다. 이어 complete runtime health를 재확인하고 공개 파일의 GET·HEAD·304·Range·416 응답을 검사한다. 이 smoke는 전체 인증 사용자 경로를 검증하지 않으므로 변경 기능에 필요한 인증된 성공 응답 검증은 별도로 수행한다.
 
 검증을 완료하면 source SHA와 image digest를 실행 로그 및 `${DEPLOY_DIR}/cutover-state/deployed-<SHA>.txt`에 기록한다. Release 완료 기록에는 workflow 실행 링크와 변경 기능 검증 결과도 남긴다.
+
+## 다중 엔진 검토 활성화
+
+첫 배포는 `BUILD_PACKAGE_REVIEW_ENABLED`를 생략하거나 `false`로 유지한다. 일반 배포 성공 후 공개 웹 SHA와 API 상태를 확인하고 같은 `master`에서 `Deploy Release`의 `operation=enable-build-review`를 별도 실행한다. 배포 성공 기록과 현재 이미지가 일치할 때만 `common.env`의 해당 키를 변경하고 워커와 API를 순서대로 재시작한다. 실패 시 같은 이미지에서 원래 설정으로 복구를 시도한다. PostgreSQL과 파일 저장소는 변경하지 않는다.
 
 ## Quadlet 전환 전 host 검증
 

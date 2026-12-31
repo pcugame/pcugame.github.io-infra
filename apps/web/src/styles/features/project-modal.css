@@ -162,6 +162,8 @@
   animation: fade-in 0.2s ease;
 }
 
+.modal-lightbox__panel { display: flex; cursor: default; }
+
 .modal-lightbox__img {
   max-width: 92vw;
   max-height: 92vh;

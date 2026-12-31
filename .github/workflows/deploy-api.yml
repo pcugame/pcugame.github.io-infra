@@ -5,6 +5,8 @@ on:
     branches: [master]
     paths:
       - 'apps/api/**'
+      - 'tools/ue-inspector/**'
+      - '.dockerignore'
       - 'packages/contracts/**'
       - 'package.json'
       - 'package-lock.json'
@@ -89,6 +91,14 @@ jobs:
           RELEASE_IMAGE: ghcr.io/${{ github.repository_owner }}/pcu-graduationproject-v2-api@${{ steps.release-image.outputs.digest }}
           RELEASE_SOURCE_SHA: ${{ github.sha }}
         run: node apps/api/scripts/verify-release-artifact.mjs
+
+      - name: Check Unreal inspection in the verified API image
+        env:
+          RELEASE_IMAGE: ghcr.io/${{ github.repository_owner }}/pcu-graduationproject-v2-api@${{ steps.release-image.outputs.digest }}
+        run: |
+          docker run --rm -i --pull=never --network none --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
+            --entrypoint node "$RELEASE_IMAGE" --input-type=module < tools/ue-inspector/image-smoke.mjs
 
       - name: Record immutable release digest
         run: |

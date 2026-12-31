@@ -21,7 +21,7 @@ describe.runIf(enabled)('award upload, worker, gateway and cleanup',()=>{
   const bytes=await sharp({create:{width:16,height:16,channels:4,background:{r:200,g:0,b:0,alpha:0.25}}}).png().toBuffer();
   const digest=createHash('sha256').update(bytes).digest();const header=Buffer.alloc(16);header.writeBigUInt64BE(BigInt(bytes.length));header.writeUInt32BE(1048576,8);header.writeUInt32BE(1,12);
   const proof={sourceIdentityAlgorithm:'SHA256_BLOCK_MANIFEST_V1',sourceIdentity:createHash('sha256').update(Buffer.from('PCU-UPLOAD-SOURCE-V1\0')).update(header).update(digest).digest('hex'),sourceIdentityBlockSizeBytes:1048576,sourceIdentityBlockDigests:[digest.toString('hex')]};
-  const upload=await json<{sessionId:string;generation:number}>(`/api/admin/exhibitions/${exhibitionId}/direct-image-upload-sessions`,'POST',{originalName:'award.png',totalBytes:bytes.length,declaredMimeType:'image/png',...proof});
+  const upload=await json<{sessionId:string;generation:number}>('/api/admin/direct-asset-upload-sessions','POST',{owner:{type:'EXHIBITION',id:exhibitionId},kind:'IMAGE',clientUploadId:randomUUID(),originalName:'award.png',totalBytes:bytes.length,declaredMimeType:'image/png',...proof});
   const root=`/api/admin/direct-asset-upload-sessions/${upload.sessionId}`;
   const signed=await json<{parts:{url:string;requiredHeaders:Record<string,string>}[]}>(`${root}/part-urls`,'POST',{generation:upload.generation,parts:[{partNumber:1,checksumSha256:digest.toString('base64')}]});
   const part=signed.parts[0]!;const put=await fetch(part.url,{method:'PUT',headers:part.requiredHeaders,body:new Uint8Array(bytes)});expect(put.ok,await put.clone().text()).toBe(true);
@@ -42,13 +42,13 @@ describe.runIf(enabled)('award upload, worker, gateway and cleanup',()=>{
  },60000);
  it('rejects unsupported declared formats, cancels an unfinished upload and cleans a remaining active session on exhibition deletion',async()=>{
   const bytes=Buffer.from('cancel-fixture');const digest=createHash('sha256').update(bytes).digest();const header=Buffer.alloc(16);header.writeBigUInt64BE(BigInt(bytes.length));header.writeUInt32BE(1048576,8);header.writeUInt32BE(1,12);
-  const body={originalName:'cancel.png',totalBytes:bytes.length,declaredMimeType:'image/png',sourceIdentityAlgorithm:'SHA256_BLOCK_MANIFEST_V1',sourceIdentity:createHash('sha256').update(Buffer.from('PCU-UPLOAD-SOURCE-V1\0')).update(header).update(digest).digest('hex'),sourceIdentityBlockSizeBytes:1048576,sourceIdentityBlockDigests:[digest.toString('hex')]};
-  const path=`/api/admin/exhibitions/${exhibitionId}/direct-image-upload-sessions`;
+  const body={owner:{type:'EXHIBITION',id:exhibitionId},kind:'IMAGE',clientUploadId:randomUUID(),originalName:'cancel.png',totalBytes:bytes.length,declaredMimeType:'image/png',sourceIdentityAlgorithm:'SHA256_BLOCK_MANIFEST_V1',sourceIdentity:createHash('sha256').update(Buffer.from('PCU-UPLOAD-SOURCE-V1\0')).update(header).update(digest).digest('hex'),sourceIdentityBlockSizeBytes:1048576,sourceIdentityBlockDigests:[digest.toString('hex')]};
+  const path='/api/admin/direct-asset-upload-sessions';
   expect((await request(path,'POST',{...body,declaredMimeType:'image/gif'})).status).toBe(400);
   const first=await json<{sessionId:string}>(path,'POST',body);
   expect((await request(`/api/admin/direct-asset-upload-sessions/${first.sessionId}`,'DELETE')).status).toBe(204);
   expect((await db.assetUploadSession.findUniqueOrThrow({where:{id:first.sessionId}})).state).toBe('CANCELLED');
-  const active=await json<{sessionId:string}>(path,'POST',body);
+  const active=await json<{sessionId:string}>(path,'POST',{...body,clientUploadId:randomUUID()});
   const source=await db.assetUploadSession.findUniqueOrThrow({where:{id:active.sessionId}});
   const removed=await request(`/api/admin/exhibitions/${exhibitionId}`,'DELETE');expect(removed.status,await removed.text()).toBe(204);
   expect(await db.assetUploadSession.count({where:{exhibitionId}})).toBe(0);
