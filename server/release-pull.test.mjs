@@ -178,6 +178,25 @@ test('only GitHub receives the status credential, redirects and failed requests 
   await assert.rejects(github('', () => assert.fail())('/statuses/' + source, {}), /credential/);
 });
 
+test('temporary GitHub errors repeat only identical signed receipt delivery, with a bounded wait', async () => {
+  const pair = generateKeyPairSync('ed25519');
+  const status = signedStatus(request, 'healthy', pair.privateKey);
+  const posts = [], delays = [];
+  const send = github('test', async (_, options) => {
+    posts.push(options.body);
+    if (posts.length === 1) throw new Error('connection reset');
+    if (posts.length === 2) return { ok: false, status: 503 };
+    return { ok: true, json: () => ({ id: 42 }) };
+  }, async delay => delays.push(delay));
+  assert.deepEqual(await send('/statuses/' + source, status), { id: 42 });
+  assert.deepEqual(posts, Array(3).fill(JSON.stringify(status)));
+  assert.deepEqual(delays, [2000, 4000]);
+  let reads = 0;
+  const offline = github('test', async () => { reads++; throw new Error('network down'); }, async () => {});
+  await assert.rejects(offline('/actions/runs/123'), /unavailable/);
+  assert.equal(reads, 3);
+});
+
 function simulate(fail = '', operation = 'release', marker = false) {
   const events = [];
   const step = name => {
@@ -290,7 +309,7 @@ test('a real git checkout includes exactly the reviewed controls and leaves loca
     'release-orchestrate.sh', 'release-db-snapshot.sh', 'release-recovery.mjs', 'release-smoke-target.mjs', 'smoke-data-plane.mjs']) {
     assert.deepEqual(readFileSync(join(directory, file)), readFileSync(join('server', file)));
   }
-  for (const name of ['pull/host.mjs', '.env', 'runtime-env', 'backups', 'cutover-state', 'operator-snapshot.mjs']) {
+  for (const name of ['pull/host.mjs', '.env', 'runtime-env', 'backups', 'cutover-state', 'operator-snapshot.mjs', '../.github', '../apps']) {
     assert.equal(existsSync(join(directory, name)), false);
   }
 });

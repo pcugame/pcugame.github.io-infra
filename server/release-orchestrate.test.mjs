@@ -73,6 +73,22 @@ test('preloaded images need no registry login and still fail closed on artifact 
   assert.notEqual(invalid.run('preflight').status, 0);
   assert.doesNotMatch(invalid.events(), /release-assert|drain/);
   assert.notEqual(fixture(t, { GHCR_TOKEN: '' }).run('preflight').status, 0);
+  assert.equal(fixture(t, local).run('forward-fix').status, 0);
+});
+
+test('pulled phases read the selected controls but keep receipts in the operator data directory', t => {
+  const f = fixture(t, { PULL_API_IMAGE: 'false', GHCR_TOKEN: '', GHCR_USERNAME: '' });
+  const controls = f.env.DEPLOY_DIR;
+  const host = join(controls, 'operator-data');
+  mkdirSync(join(host, 'cutover-state'), { recursive: true });
+  writeFileSync(join(host, 'deploy.sh'), 'exit 92\n');
+  f.env.RELEASE_CONTROL_DIR = controls;
+  f.env.DEPLOY_DIR = host;
+  const result = f.release();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(join(host, 'cutover-state', 'deployed-' + source + '.txt')), true);
+  assert.equal(existsSync(join(controls, 'cutover-state', 'deployed-' + source + '.txt')), false);
+  assert.equal(readFileSync(join(host, 'deploy.sh'), 'utf8'), 'exit 92\n');
 });
 
 test('normal orchestration preserves phase order and records only verified final source/digest', t => {

@@ -118,7 +118,8 @@ journalctl --user -u pcu-release.service -n 40 --no-pager
    받지 않는다. 실행별 제어 파일은 GitHub의 해당 `master`에서 직접 가져온다.
 3. 호스트와 수동 백업이 `cutover-state/operator-release.lock`을 공유한다. 이미지와 설정 검사 후
    쓰기를 중지하기 전 요청과 브랜치를 다시 확인한다. 요청을 수락하면 Actions가 결과를 기다린다.
-   접속이 끊겨도 진행 중인 SQL이나 서비스 전환을 자동 재시도하지 않는다.
+   일시적인 통신 장애에는 조회와 같은 서명 결과의 전송만 최대 두 번 더 시도한다.
+   진행 중인 SQL이나 서비스 전환은 자동 재시도하지 않는다.
 4. 작업 결과는 `/srv/graduationproject_v2/pull-state/<run_id>-<run_attempt>/receipt.json`에
    기록한다. `active`는 실행 중이거나 중단 후 확인이 필요한 시도를 가리킨다. `latest.json`의
    실행 번호와 이전 시도 디렉터리는 중복 실행을 막는다. 완료 통신이 실패해도 호스트 기록을 우선 확인한다.

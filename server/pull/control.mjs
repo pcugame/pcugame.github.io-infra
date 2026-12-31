@@ -91,7 +91,10 @@ export function checkoutControls(source, path, exec = execFileSync) {
   const paths = controls.map(name => 'server/' + name);
   const entries = git('ls-tree', '-r', 'HEAD', '--', ...paths).split('\n');
   if (entries.some(entry => !/^100(644|755) blob /.test(entry))) throw new Error('Unsafe release control file');
-  git('restore', '--source=HEAD', '--worktree', '--', ...paths);
+  // A path-by-path restore of a partial clone fetches one pack per file.
+  // Sparse checkout batches the selected blobs into a single request.
+  git('sparse-checkout', 'set', '--no-cone', ...paths.map(name => '/' + name));
+  git('checkout', '--quiet', '--detach', 'HEAD');
   const directory = join(path, 'server');
   if (!readFileSync(join(directory, 'pull/receipt.pub')).equals(publicKey)) {
     throw new Error('Update the installed production receipt key before dispatch');

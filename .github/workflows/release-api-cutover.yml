@@ -25,7 +25,6 @@ concurrency:
 permissions:
   actions: read
   contents: read
-  packages: write
 
 jobs:
   authorize:
@@ -73,6 +72,10 @@ jobs:
   build_image:
     if: ${{ (inputs.operation == 'release' || inputs.operation == 'prepare-transfer') && needs.resolve_image.outputs.image == '' }}
     needs: [authorize, resolve_image]
+    permissions:
+      actions: read
+      contents: read
+      packages: write
     uses: ./.github/workflows/deploy-api.yml
 
   cutover:

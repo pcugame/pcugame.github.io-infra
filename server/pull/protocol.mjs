@@ -2,6 +2,7 @@
 // metadata, never an archive, executable, URL or shell command from the runner.
 import { sign, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { validateManifest } from '../resolve-release-image.mjs';
 import { CONTROL_REPOSITORY as repo } from '../verify-github-release-boundaries.mjs';
 
@@ -74,19 +75,34 @@ export function verifiedPhase(request, statuses, key = publicKey) {
   return null;
 }
 
-export function github(token, fetchImpl = fetch) {
+export function github(token, fetchImpl = fetch, pause = sleep) {
   return async (path, status) => {
     if (status && !token) throw new Error('Missing production status credential');
-    const response = await fetchImpl(`https://api.github.com/repos/${repo}${path}`, {
+    const options = {
       headers: {
         Accept: 'application/vnd.github+json', ...(token && { Authorization: 'Bearer ' + token }),
         ...(status && { 'Content-Type': 'application/json' }),
         'User-Agent': 'pcu-production-pull', 'X-GitHub-Api-Version': '2022-11-28',
       },
       ...(status && { method: 'POST', body: JSON.stringify(status) }),
-      redirect: 'error', signal: AbortSignal.timeout(15000),
-    });
-    if (!response.ok) throw new Error(`GitHub ${path} returned HTTP ${response.status}`);
-    return response.json();
+      redirect: 'error',
+    };
+    // A short network outage can interrupt the Pages handoff. Only repeat
+    // reads and delivery of the same signed receipt, never an operation.
+    for (let attempt = 0; ; attempt++) {
+      let response;
+      try {
+        response = await fetchImpl(`https://api.github.com/repos/${repo}${path}`,
+          { ...options, signal: AbortSignal.timeout(15000) });
+        if (response.ok) return await response.json();
+      } catch {
+        if (attempt === 2) throw new Error(`GitHub ${path} unavailable`);
+        response = undefined;
+      }
+      if (response && (attempt === 2 || response.status < 500)) {
+        throw new Error(`GitHub ${path} returned HTTP ${response.status}`);
+      }
+      await pause(2000 * (attempt + 1));
+    }
   };
 }
