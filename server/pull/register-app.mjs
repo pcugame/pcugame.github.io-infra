@@ -35,7 +35,8 @@ export function registration({ origin, config, fetchImpl = fetch, encrypt = seal
     url: 'https://github.com/' + repo,
     description: 'Read approved deployment jobs and post signed commit statuses for the PCU production host.',
     public: false, default_events: [], default_permissions: permissions,
-    hook_attributes: { active: false },
+    // The manifest schema requires a URL even though delivery is disabled.
+    hook_attributes: { active: false, url: 'https://pcugame.github.io/' },
     redirect_url: origin + '/return',
   };
   const target = join(config, 'pcu-app.json.asc');

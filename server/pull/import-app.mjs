@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CONTROL_REPOSITORY as repo } from '../verify-github-release-boundaries.mjs';
 import { productionApi } from './github-app.mjs';
+import { workflow } from './protocol.mjs';
 
 function decrypt(envelope) {
   return execFileSync('gpg', ['--batch', '--no-options', '--pinentry-mode', 'error',
@@ -30,7 +31,10 @@ export async function importApp(envelope, config, open = decrypt, api = producti
   if (actual?.full_name !== repo || actual.default_branch !== 'master' || actual.archived !== false) {
     throw new Error('Unexpected production repository');
   }
-  await query('/actions/workflows/release-api-cutover.yml');
+  const targetWorkflow = await query('/actions/workflows/' + workflow);
+  if (targetWorkflow?.path !== '.github/workflows/' + workflow || targetWorkflow.state !== 'active') {
+    throw new Error('Expected the active production workflow');
+  }
   mkdirSync(config, { recursive: true, mode: 0o700 });
   writeFileSync(target, JSON.stringify(credential) + '\n', { flag: 'wx', mode: 0o600, flush: true });
   return credential.id;

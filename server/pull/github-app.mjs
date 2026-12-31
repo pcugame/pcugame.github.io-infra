@@ -43,6 +43,13 @@ export function productionApi(config, { fetchImpl = fetch, now = Date.now, pause
   async function grant() {
     const jwt = appJwt(config.id, key, now());
     const request = githubApi(jwt, fetchImpl, pause);
+    // The recipient key is public. A decryptable envelope alone doesn't
+    // establish who owns the app, even when its target repository matches.
+    const app = await request('/app');
+    if (app.id !== config.id || app.owner?.login !== owner) {
+      throw new Error('Unexpected GitHub App identity');
+    }
+    checkGrant(app.permissions);
     const installation = await request('/repos/' + repo + '/installation');
     if (installation.account?.login !== owner || installation.app_id !== config.id
         || !Number.isSafeInteger(installation.id) || installation.id <= 0 || installation.suspended_at

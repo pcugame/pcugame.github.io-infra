@@ -325,6 +325,9 @@ test('both check and timer poll query the workflow through a symlinked installat
   writeFileSync(mock, `globalThis.fetch = async (url, options) => {
     const permissions = { actions: 'read', contents: 'read', statuses: 'write' };
     const ok = data => ({ ok: true, json: () => data });
+    if (url === 'https://api.github.com/app') {
+      return ok({ id: 99, owner: { login: 'pcugame' }, permissions });
+    }
     if (url === 'https://api.github.com/repos/pcugame/pcugame.github.io-infra/installation') {
       return ok({ id: 731, app_id: 99, account: { login: 'pcugame' }, repository_selection: 'selected', permissions });
     }
