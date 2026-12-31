@@ -26,7 +26,9 @@ for (const cli of ['release:backfill', 'release:preflight', 'release:inventory',
 }
 
 assert.match(buildWorkflow, /- 'server\/deploy\/\*\*'/);
-assert.match(cutover, /source: server\/deploy\.sh,server\/deploy,server\/quadlet/);
+const host = await read('server/pull/apply.mjs');
+const checkout = await read('server/pull/control.mjs');
+assert.match(checkout, /'deploy\.sh', 'deploy', 'quadlet'/);
 assert.doesNotMatch(buildWorkflow, /^  deploy:/m, 'push/build workflow must never deploy');
 assert.match(dockerfile, /LABEL org\.opencontainers\.image\.revision="\$\{RELEASE_SOURCE_SHA\}"/);
 assert.match(buildWorkflow, /RELEASE_SOURCE_SHA=\$\{\{ github\.sha \}\}/);
@@ -43,15 +45,16 @@ assert.match(cutover, /npm ci --workspace=apps\/web --workspace=apps\/api --incl
 for (const retired of ['phase1_api_image', 'observation_exception_id', 'exception_profile', 'observation_started_at', 'observation_attestation', 'legacy-audit', 'apply-expand', 'mark-read-cutover', 'contract-preflight', 'authorize-phase1-rollback']) {
   assert.ok(!cutover.includes(retired), `retired transition entrypoint remains: ${retired}`);
 }
-const ordered = ['Build final web', 'Capture Pages recovery point', 'release-orchestrate.sh" preflight', 'release-orchestrate.sh" backup', 'release-orchestrate.sh" migrate', 'release-orchestrate.sh" activate', 'release-orchestrate.sh" health', 'peaceiris/actions-gh-pages', 'release-orchestrate.sh" smoke'];
+const ordered = ['Build final web', 'Capture Pages recovery point', 'Publish production request', 'Wait for production host', 'Verify external Pages repository write access', 'peaceiris/actions-gh-pages', 'Wait for final release smoke'];
 let cursor = -1;
 for (const marker of ordered) {
   const next = cutover.indexOf(marker, cursor + 1);
   assert.ok(next > cursor, `ordinary release order violation: ${marker}`);
   cursor = next;
 }
-assert.match(cutover, /steps\.recovery-boundary\.outcome == 'success'/);
-assert.match(cutover, /steps\.restore-pages\.outcome == 'success'/);
+assert.match(cutover, /steps\.host\.outputs\.result == 'healthy'/);
+assert.match(cutover, /steps\.host\.outputs\.result == 'recoverable'/);
+assert.ok(host.includes("if (stage === 'recover') env.WEB_RECOVERY_VERIFIED = 'true'"));
 assert.match(orchestration, /release-recovery\.mjs" "\$command"/);
 assert.doesNotMatch(orchestration, /rollback_tag|previous_image|START_DEDICATED_WORKERS=false/);
 assert.ok(orchestration.indexOf('mark-migration') < orchestration.indexOf('release-migrate apply-contract'));
@@ -95,7 +98,7 @@ for (const name of [
 assert.doesNotMatch(deploy, /PCU_PHASE1_RUNTIME_V1|ROLLBACK_AUTH_NONCE|authorize-phase1-rollback\) do_authorize_phase1_rollback/);
 assert.match(deploy, /must use an immutable @sha256 release digest/);
 assert.match(deploy, /org\.opencontainers\.image\.revision/);
-assert.match(await read('server/quadlet/templates/gp-api.container.in'), /Entrypoint=node\nExec=dist\/server\.js/);
+assert.match(await read('server/quadlet/templates/gp-api.container.in'), /Entrypoint=node\r?\nExec=dist\/server\.js/);
 
 for (const status of ['HEAD', '304', '206', '416']) assert.ok(smoke.includes(status), `data-plane smoke missing ${status}`);
 // Per-request authorization fails closed when the API is unavailable. Production

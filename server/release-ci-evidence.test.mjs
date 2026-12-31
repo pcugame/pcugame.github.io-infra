@@ -63,7 +63,8 @@ test('workflow reuse gates only duplicate verification and keeps artifact and ru
     assert.ok(release.includes(`name: ${step}\n        if: \${{ inputs.operation == 'release' && steps.ci.outputs.web != 'true' }}`));
   }
   assert.match(release, /name: Build final web\s+if: \$\{\{ inputs\.operation == 'release' \}\}/);
-  assert.match(release, /Verify complete runtime health/);
+  assert.match(release, /Wait for production host/);
+  assert.match(release, /Publish exact release web after runtime health\s+if: .*steps.host.outputs.result == 'healthy'/);
   assert.match(pr, /name: ci-evidence-\$\{\{ github.run_id \}\}-\$\{\{ github.run_attempt \}\}/);
   assert.ok(pr.indexOf('Record verified source') > pr.indexOf('name: Build Web'));
 });

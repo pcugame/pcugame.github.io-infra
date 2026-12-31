@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 case "${RELEASE_OPERATION:-}" in
-  release|snapshot|enable-build-review|prepare-transfer)
+  release|snapshot|enable-build-review|prepare-transfer|check-pull)
     [ -z "${FINAL_IMAGE:-}${FORWARD_FIX_ACKNOWLEDGEMENT:-}" ] || {
       echo 'Only a forward fix accepts manual image and acknowledgement inputs' >&2; exit 1;
     } ;;

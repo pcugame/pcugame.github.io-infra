@@ -1,0 +1,12 @@
+[Unit]
+Description=Pull one approved PCU production request
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/graduationproject_v2
+UMask=0077
+Environment=DEPLOY_DIR=/srv/graduationproject_v2
+ExecStart=/usr/bin/flock -n -E 0 cutover-state/operator-release.lock /usr/bin/node %h/.local/share/pcu-release/current/server/pull/host.mjs poll
+TimeoutStartSec=340min
+KillMode=control-group
+Restart=no

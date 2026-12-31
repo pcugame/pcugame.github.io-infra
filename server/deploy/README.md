@@ -13,8 +13,9 @@ are shared in that context. Call stage functions directly, not from Bash `if`,
 - `smoke.sh`: API health gate before workers and exact final web revision check.
 - `common.sh`, `lifecycle.sh`: shared environment/container context and lifecycle.
 
-The `Deploy Release` workflow owns production gates and calls
-`../release-orchestrate.sh` for preflight, backup/drain, migration, activation,
+The `Deploy Release` workflow owns approval and Web publication. The
+[host pull service](../pull/README.md) consumes the active, source-bound request
+and calls `../release-orchestrate.sh` for preflight, backup/drain, migration, activation,
 complete runtime health and final smoke. Web publication follows runtime health;
 final smoke verifies its exact served source SHA before recording deployed evidence.
 The release responsibilities below describe the complete order and recovery
@@ -34,7 +35,10 @@ checkout, and publishes a source-bound immutable digest manifest. It never deplo
 exact merged `master` revision in `pcugame/pcugame.github.io-infra`, using
 `operation=release`. It verifies checkout identity, reuses the verified image for
 that SHA (or invokes the artifact-only build), then enters the `production`
-environment under the shared `production-object-cutover` lock.
+environment under the shared `production-object-cutover` lock. The server
+holds the operator lock throughout. Only the verified request and signed
+status messages cross GitHub. Release controls are checked out locally at
+the exact SHA. `DEPLOY_DIR` remains the operator-managed data directory.
 
 The normal release order is: source verification → image digest acquisition →
 production gate → preflight → backup/drain → migration → API and worker activation
@@ -61,7 +65,8 @@ restoration and object inventory reconciliation require their existing procedure
 The earlier web-before-migration declarations under `.github/release-gates/` are
 historical records, not active ordering policy for this release workflow.
 
-`operation=snapshot` only captures and verifies an isolated DB restore.
+`operation=check-pull` exercises checkout and signed receipt delivery without
+executing a runtime phase. `operation=snapshot` only captures and verifies an isolated DB restore.
 `operation=forward-fix` retains the forward-only API/worker recovery operation;
 it does not migrate or publish Web. Supply `final_api_image` as an immutable digest
 from the authorized API repository for the exact workflow source, and

@@ -1,0 +1,11 @@
+[Unit]
+Description=Check GitHub for PCU production requests
+
+[Timer]
+OnStartupSec=30s
+OnUnitInactiveSec=2min
+AccuracySec=10s
+Unit=pcu-release.service
+
+[Install]
+WantedBy=timers.target

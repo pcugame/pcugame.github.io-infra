@@ -40,9 +40,11 @@ load_env() {
   fi
   # The caller owns the selected source/artifact; a stale host .env cannot change it.
   local selected_api="$API_IMAGE" selected_migration="$MIGRATION_IMAGE" selected_source="${RELEASE_SOURCE_SHA:-}"
+  local selected_pull="$PULL_API_IMAGE"
   set -a
   # shellcheck disable=SC1090
   source "$ENV_FILE"
+  PULL_API_IMAGE="$selected_pull"
   API_IMAGE="$selected_api"
   MIGRATION_IMAGE="$selected_migration"
   RELEASE_SOURCE_SHA="$selected_source"

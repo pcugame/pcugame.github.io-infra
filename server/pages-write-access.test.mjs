@@ -18,10 +18,10 @@ test('routine release checks runtime health before publishing and exact served w
   assert.equal(existsSync(new URL('../.github/workflows/deploy-web-pages.yml', import.meta.url)), false);
   assert.doesNotMatch(workflow, /PAGES_DEPLOY_ACTOR|single-writer/);
   assert.equal((workflow.match(/verify-github-release-boundaries\.mjs pages\s*$/gm) ?? []).length, 2);
-  const health = workflow.indexOf('release-orchestrate.sh" health');
+  const health = workflow.indexOf('Wait for production host');
   const boundary = workflow.lastIndexOf('verify-github-release-boundaries.mjs pages');
   const publish = workflow.indexOf('peaceiris/actions-gh-pages');
-  const smoke = workflow.indexOf('release-orchestrate.sh" smoke');
+  const smoke = workflow.indexOf('Wait for final release smoke');
   assert.ok(health > 0 && boundary > health && publish > boundary && smoke > publish);
 });
 

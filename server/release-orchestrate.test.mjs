@@ -124,7 +124,7 @@ test('forward fix is forward-only and does not publish or apply migrations', t =
 });
 
 test('workflow DAG resolves immutable image before production gate and publishes only after health', () => {
-  const workflow = readFileSync('.github/workflows/release-api-cutover.yml', 'utf8');
+  const workflow = readFileSync('.github/workflows/release-api-cutover.yml', 'utf8').replaceAll('\r\n', '\n');
   const job = name => workflow.split(`\n  ${name}:\n`)[1]?.split(/\n  [a-z_]+:\n/)[0];
   assert.match(job('authorize'), /verify-release-source\.mjs/);
   assert.doesNotMatch(job('authorize'), /environment:/);
@@ -139,24 +139,23 @@ test('workflow DAG resolves immutable image before production gate and publishes
   assert.match(job('cutover'), /needs\.resolve_image\.result == 'success'/);
   assert.match(job('cutover'), /needs\.resolve_image\.outputs\.image != '' \|\| needs\.build_image\.result == 'success'/);
   assert.match(job('cutover'), /environment: production/);
-  for (const operation of ['preflight', 'backup', 'migrate', 'activate', 'health', 'smoke']) {
-    const step = job('cutover').split(/\n      - /).find(s => s.includes(`release-orchestrate.sh" ${operation}`));
-    assert.match(step, /if: \$\{\{ inputs.operation == 'release' \}\}/);
-    assert.doesNotMatch(step, /continue-on-error|always\(\)|failure\(\)/);
-    assert.match(step, /script_stop: true/);
-  }
-  const publish = job('cutover').split(/\n      - /).find(s => s.includes('peaceiris/actions-gh-pages'));
-  assert.doesNotMatch(publish, /continue-on-error|always\(\)|failure\(\)/);
+  const cutover = job('cutover');
+  const step = name => cutover.split(/\n      - /).find(s => s.startsWith('name: ' + name + '\n'));
+  assert.doesNotMatch(cutover, /continue-on-error|always\(\)|failure\(\)/);
+  assert.match(step('Prepare production request'), /needs\.resolve_image\.outputs\.image \|\| needs\.build_image\.outputs\.image \|\| needs\.authorize\.outputs\.final_image/);
+  assert.match(step('Publish production request'), /actions\/upload-artifact@v4/);
+  assert.match(step('Wait for production host'), /id: host[\s\S]*run: node server\/pull\/actions.mjs start/);
+  const publish = step('Publish exact release web after runtime health');
   assert.match(publish, /full_commit_message: Deploy \$\{\{ github.sha \}\} \(run \$\{\{ github.run_id \}\}-\$\{\{ github.run_attempt \}\}\)/);
-  assert.match(publish, /if: \$\{\{ inputs.operation == 'release' \}\}/);
-  const boundary = job('cutover').split(/\n      - /).find(s => s.includes('id: recovery-boundary'));
-  assert.match(boundary, /failure\(\) && steps.capture-pages.outcome == 'success'/);
-  assert.doesNotMatch(boundary, /steps\.migrate\.outcome/);
-  assert.match(boundary, /script: bash "\$\{DEPLOY_DIR\}\/release-orchestrate.sh" assert-pre-migration/);
-  const restore = job('cutover').split(/\n      - /).find(s => s.includes('id: restore-pages'));
-  assert.match(restore, /failure\(\) && steps.recovery-boundary.outcome == 'success'/);
-  assert.ok(job('cutover').indexOf('id: recovery-boundary') < job('cutover').indexOf('id: restore-pages'));
-  assert.match(job('cutover'), /WEB_RECOVERY_VERIFIED: 'true'/);
+  for (const item of [publish, step('Wait for final release smoke'), step('Verify external Pages repository write access')]) {
+    assert.match(item, /if: \$\{\{ inputs.operation == 'release' && steps\.host\.outputs\.result == 'healthy' \}\}/);
+  }
+  const restore = step('Restore Pages before pre-migration recovery');
+  assert.match(restore, /pages-release-recovery.mjs restore/);
+  for (const item of [restore, step('Wait for recovery report')]) {
+    assert.match(item, /if: \$\{\{ inputs.operation == 'release' && steps\.host\.outputs\.result == 'recoverable' \}\}/);
+  }
+  assert.ok(cutover.indexOf(restore) < cutover.indexOf('Wait for recovery report'));
 });
 
 test('status failure after backup/drain permits the pre-migration recovery gate', t => {

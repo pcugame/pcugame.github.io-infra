@@ -141,8 +141,8 @@ test('release audits bans before drain and verifies disabled AUTO rows after sta
   const activate = script.slice(script.indexOf('  activate)'), script.indexOf('  health)'));
   assert.ok(activate.indexOf('deploy up') >= 0);
   assert.ok(activate.indexOf('ip-ban-audit.sh" after') > activate.indexOf('deploy up'));
-  const workflow = readFileSync(new URL('../.github/workflows/release-api-cutover.yml', import.meta.url), 'utf8');
-  assert.ok(workflow.indexOf('release-orchestrate.sh" activate') < workflow.indexOf('release-orchestrate.sh" smoke'));
+  const host = readFileSync(new URL('./pull/apply.mjs', import.meta.url), 'utf8');
+  assert.ok(host.indexOf("stage('activate')") < host.indexOf("stage('smoke')"));
 
   const deployScript = deploySource();
   assert.match(deployScript, /load_runtime_env/);

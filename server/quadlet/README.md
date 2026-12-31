@@ -313,8 +313,8 @@ or cutover was performed as part of this repository change.
 The pod runs `${DEPLOY_DIR}/runtime-helpers/wait-network-ready.py` before native pod
 creation. Install this executable from the selected reviewed repository revision
 before installing or reloading the ten rendered definitions. This separately
-installed runtime helper is outside the ordinary release copy of `server/quadlet`
-to `${DEPLOY_DIR}/quadlet`. That copy is only the candidate source: during a
+installed runtime helper is outside the per-attempt checkout of `server/quadlet`
+under `${DEPLOY_DIR}/pull-state`. That checkout is only the candidate source. During a
 reviewed topology update, copy its helper to `runtime-helpers` and independently
 verify bytes, ownership and executable permission. App-only releases compare the
 installed runtime helper against the newly copied candidate, without modifying

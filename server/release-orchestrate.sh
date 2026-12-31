@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Each workflow phase runs as its own fail-closed Bash child process.
+# Each local phase runs as its own fail-closed Bash child process.
 set -euo pipefail
 export PATH="$PATH:/usr/local/bin:/usr/bin"
 export DEPLOY_DIR="${DEPLOY_DIR:-/srv/graduationproject_v2}"
 export CUTOVER_STATE_DIR="${DEPLOY_DIR}/cutover-state"
+# A pull checks out an isolated control tree. Host data stays in DEPLOY_DIR.
+CONTROL_DIR="${RELEASE_CONTROL_DIR:-$DEPLOY_DIR}"
 command="${1:-}"
 if [[ "$command" == recover || "$command" == assert-pre-migration ]]; then
-  exec node "${DEPLOY_DIR}/release-recovery.mjs" "$command" "${RELEASE_RUN_KEY:?}"
+  exec node "${CONTROL_DIR}/release-recovery.mjs" "$command" "${RELEASE_RUN_KEY:?}"
 fi
 [[ "${RELEASE_SOURCE_SHA:-}" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid release source SHA' >&2; exit 1; }
 if [[ "$command" == enable-build-review ]]; then
@@ -21,7 +23,7 @@ fi
 export API_IMAGE="$FINAL_IMAGE" MIGRATION_IMAGE="$FINAL_IMAGE"
 export RELEASE_SCHEMA_PHASE=phase2
 
-deploy() { bash "${DEPLOY_DIR}/deploy.sh" "$@"; }
+deploy() { bash "${CONTROL_DIR}/deploy.sh" "$@"; }
 login() { printf '%s' "${GHCR_TOKEN:?}" | podman login ghcr.io -u "${GHCR_USERNAME:?}" --password-stdin; }
 health() {
   # API smoke inside deploy.sh precedes workers. This gate checks the complete runtime.
@@ -38,8 +40,8 @@ health() {
 }
 final_smoke() {
   health
-  SMOKE_PUBLIC_OBJECT_URL="$(node "${DEPLOY_DIR}/release-smoke-target.mjs" read "$RELEASE_SOURCE_SHA")"
-  node "${DEPLOY_DIR}/smoke-data-plane.mjs" "$SMOKE_PUBLIC_OBJECT_URL"
+  SMOKE_PUBLIC_OBJECT_URL="$(node "${CONTROL_DIR}/release-smoke-target.mjs" read "$RELEASE_SOURCE_SHA")"
+  node "${CONTROL_DIR}/smoke-data-plane.mjs" "$SMOKE_PUBLIC_OBJECT_URL"
   umask 077
   printf 'source_sha=%s\nimage=%s\n' "$RELEASE_SOURCE_SHA" "$FINAL_IMAGE" > "${CUTOVER_STATE_DIR}/deployed-${RELEASE_SOURCE_SHA}.txt"
   printf 'Deployed source: %s\nDeployed image: %s\n' "$RELEASE_SOURCE_SHA" "$FINAL_IMAGE"
@@ -50,26 +52,26 @@ case "$command" in
     if [[ "${PULL_API_IMAGE:-true}" != false ]]; then login; fi
     deploy release-artifact-preflight phase2
     deploy release-assert phase2
-    node "${DEPLOY_DIR}/release-smoke-target.mjs" prepare "$RELEASE_SOURCE_SHA"
-    bash "${DEPLOY_DIR}/ip-ban-audit.sh" before
+    node "${CONTROL_DIR}/release-smoke-target.mjs" prepare "$RELEASE_SOURCE_SHA"
+    bash "${CONTROL_DIR}/ip-ban-audit.sh" before
     ;;
   backup)
-    BUILD_REVIEW_REHEARSAL_IMAGE="$FINAL_IMAGE" bash "${DEPLOY_DIR}/release-db-snapshot.sh" "$RELEASE_SOURCE_SHA"
-    node "${DEPLOY_DIR}/release-recovery.mjs" capture "${RELEASE_RUN_KEY:?}"
+    BUILD_REVIEW_REHEARSAL_IMAGE="$FINAL_IMAGE" bash "${CONTROL_DIR}/release-db-snapshot.sh" "$RELEASE_SOURCE_SHA"
+    node "${CONTROL_DIR}/release-recovery.mjs" capture "${RELEASE_RUN_KEY:?}"
     deploy drain
     deploy backup "release-${RELEASE_SOURCE_SHA}"
     ;;
   migrate)
     deploy release-migrate status
     # Persist and fsync the attempt before any SQL, including failed migrations.
-    node "${DEPLOY_DIR}/release-recovery.mjs" mark-migration "${RELEASE_RUN_KEY:?}"
+    node "${CONTROL_DIR}/release-recovery.mjs" mark-migration "${RELEASE_RUN_KEY:?}"
     deploy release-migrate apply-contract
     ;;
   activate)
     # No previous-image rollback after the migration-attempt boundary.
     deploy up
     deploy release-migrate status
-    bash "${DEPLOY_DIR}/ip-ban-audit.sh" after
+    bash "${CONTROL_DIR}/ip-ban-audit.sh" after
     ;;
   health) health ;;
   smoke)
@@ -88,9 +90,9 @@ case "$command" in
     health
     ;;
   forward-fix)
-    login
+    if [[ "${PULL_API_IMAGE:-true}" != false ]]; then login; fi
     deploy release-artifact-preflight phase2
-    node "${DEPLOY_DIR}/release-smoke-target.mjs" prepare "$RELEASE_SOURCE_SHA"
+    node "${CONTROL_DIR}/release-smoke-target.mjs" prepare "$RELEASE_SOURCE_SHA"
     deploy drain
     deploy backup "forward-fix-${RELEASE_SOURCE_SHA}"
     deploy release-assert phase2

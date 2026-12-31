@@ -140,6 +140,9 @@ Token 발급 당시 권한만으로 접근을 고정하지 않으며 만료·ses
 [PR Checks](../../.github/workflows/pr-checks.yml),
 [Build API Release Image](../../.github/workflows/deploy-api.yml),
 [Deploy Release](../../.github/workflows/release-api-cutover.yml)는 CI·image build·production release 경계이다.
+운영 서버의 [Pull 작업](../../server/pull/README.md)이 대기 중인 수동 실행을 확인하고
+로컬 잠금 안에서 제어 파일과 이미지를 가져온다. GitHub는 서버가 서명한 health 결과를 확인하고
+Pages를 게시한 뒤 같은 실행의 최종 smoke 결과를 기다린다.
 일반 release는 merged `master` source와 immutable image identity를 확인하고
 production gate, preflight, backup, migration, API·worker activation, health, Web publication과 smoke 순서로 수행한다.
 [Release orchestrator](../../server/release-orchestrate.sh)는 SQL 실행 전 migration 시도를 영속 기록한다.
