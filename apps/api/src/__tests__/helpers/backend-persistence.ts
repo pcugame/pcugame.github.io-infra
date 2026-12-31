@@ -75,8 +75,7 @@ export function createScriptedBackendPersistence(
 			findAssetByIdForDownload: async () => null,
 			upsertBannedIp: async () => ({ disabledAt: null }),
 			findAssetByIdWithProject: async () => null,
-			claimAssetForDeletion: async () => null,
-			completeAssetDeletion: async () => undefined,
+			commitAssetDeletion: async () => null,
 			findAllBannedIps: async () => [],
 		},
 		bannedIpRepository: {

@@ -1,7 +1,7 @@
 import type { VideoPlaybackQuality } from '@pcu/contracts';
 import type { createBanMutationQueue } from '../../shared/ban-mutation-queue.js';
 import { attachmentContentDisposition, buildGameDownloadFilename, normalizeIpTarget } from '@pcu/contracts';
-import type { AssetKind, UserRole, Visibility } from '@pcu/contracts';
+import type { UserRole, Visibility } from '@pcu/contracts';
 import type { Actor } from '../../application/http-input.js';
 import type { HttpResponseDescriptor } from '../../shared/response-descriptor.js';
 import { AppError, notFound, forbidden, unauthorized } from '../../shared/errors.js';
@@ -56,14 +56,6 @@ interface AssetDeletionLookup {
 	project: { posterAssetId: number | null };
 }
 
-interface AssetDeletionClaim {
-	id: number;
-	projectId: number;
-	kind: AssetKind;
-	previousStatus: 'PENDING' | 'VERIFYING' | 'PROCESSING' | 'READY' | 'DELETING' | 'DELETED' | 'FAILED';
-	alreadyDeleted: boolean;
-}
-
 export interface AssetsServiceDependencies {
 	mutateBan?: ReturnType<typeof createBanMutationQueue>;
 	presignTtlSec?: number;
@@ -87,11 +79,7 @@ export interface AssetsServiceDependencies {
 		findAssetByIdForDownload(id: number): Promise<ProtectedAssetDownloadRecord | null>;
 		upsertBannedIp(ip: string, reason: string): Promise<{ disabledAt: Date | null }>;
 		findAssetByIdWithProject(id: number): Promise<AssetDeletionLookup | null>;
-		claimAssetForDeletion(id: number, actor?: Actor): Promise<AssetDeletionClaim | null>;
-		completeAssetDeletion(
-			claim: AssetDeletionClaim,
-			outbox: { reason: string },
-		): Promise<void>;
+		commitAssetDeletion(id: number, projectId: number, actor: Actor): Promise<{ id: number; projectId: number } | null>;
 	};
 }
 
@@ -255,7 +243,7 @@ export async function downloadAssetById(
 	return grantProtectedAssetDownload(deps, asset, variant, clientIp, user, profile, quality);
 }
 
-/** Delete an asset using a locked DB identity claim around storage I/O. */
+/** The worker performs storage I/O only after the deletion transaction commits. */
 export async function deleteAsset(
 	deps: AssetsServiceDependencies,
 	assetId: number,
@@ -265,11 +253,8 @@ export async function deleteAsset(
 	if (!lookup) throw notFound('Asset not found');
 	await deps.loadProjectWithAccess(actor, lookup.projectId);
 
-	const asset = await deps.repository.claimAssetForDeletion(assetId, actor);
+	const asset = await deps.repository.commitAssetDeletion(assetId, lookup.projectId, actor);
 	if (!asset) throw notFound('Asset not found');
-	await deps.repository.completeAssetDeletion(asset, {
-		reason: 'asset-delete',
-	});
 
 	// The transaction above owns durability. The request only coalesces a worker
 	// wake and never waits for the global orphan backlog.

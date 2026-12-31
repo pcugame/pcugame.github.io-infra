@@ -163,9 +163,9 @@ describe.runIf(process.env['RUN_POSTGRES_INTEGRATION'] === 'true')('publication 
   expect(response.statusCode, response.body).toBe(200);
   expect(response.json().data.assets).toHaveLength(3);
   expect(response.json().data.publicationReadiness.ready).toBe(true);
-  await expect(createAssetsRepository(db).claimAssetForDeletion(game.id, owner)).rejects.toThrow('필수 자료');
+  await expect(createAssetsRepository(db).commitAssetDeletion(game.id, p.id, owner)).rejects.toThrow('필수 자료');
   expect((await request(owner, `/api/admin/projects/${p.id}`, 'PATCH', { publication: { status: 'PRIVATE', expectedVersion: 2 } })).statusCode).toBe(200);
-  await expect(createAssetsRepository(db).claimAssetForDeletion(game.id, owner)).resolves.toMatchObject({ id: game.id });
+  await expect(createAssetsRepository(db).commitAssetDeletion(game.id, p.id, owner)).resolves.toMatchObject({ id: game.id });
  });
  it('conditionally transitions reviewed empty IDs and preserves changed candidates across repeat execution', async () => {
   const exhibition = await db.exhibition.create({ data: { year: 2094, title: randomUUID() } });

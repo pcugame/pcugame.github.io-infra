@@ -75,10 +75,10 @@ describe.runIf(enabled)('project video ordering transactions', () => {
 	it.each([0, 1, 2])('deletes index %i and promotes/compacts remaining video order', async (index) => {
 		const { projectId, ids } = await fixture();
 		const repo = createAssetsRepository(db);
-		await repo.claimAssetForDeletion(ids[index]!);
+		await repo.commitAssetDeletion(ids[index]!, projectId, { id: creatorId, role: 'ADMIN' });
 		const remaining = ids.filter((_, i) => i !== index);
 		expect(await current(projectId)).toEqual(remaining.map((id, videoSortOrder) => ({ id, videoSortOrder })));
-		expect((await db.asset.findUniqueOrThrow({ where: { id: ids[index]! } })).status).toBe('DELETING');
+		expect((await db.asset.findUniqueOrThrow({ where: { id: ids[index]! } })).status).toBe('DELETED');
 		await expect(createProjectCrudRepository(db).setProjectVideoOrder(projectId, ids, ids)).rejects.toMatchObject({ statusCode: 409 });
 	});
 	it.each(['PENDING', 'FINALIZING'] as const)('blocks reorder during %s submission and permits deletion only while pending', async (state) => {
@@ -86,12 +86,12 @@ describe.runIf(enabled)('project video ordering transactions', () => {
 		await db.projectSubmission.create({ data: { projectId, actorId: creatorId, state } });
 		await expect(createProjectCrudRepository(db).setProjectVideoOrder(projectId, ids, ids)).rejects.toMatchObject({ statusCode: 409 });
 		if (state === 'FINALIZING') {
-			await expect(createAssetsRepository(db).claimAssetForDeletion(ids[0]!)).rejects.toMatchObject({ statusCode: 409 });
+			await expect(createAssetsRepository(db).commitAssetDeletion(ids[0]!, projectId, { id: creatorId, role: 'ADMIN' })).rejects.toMatchObject({ statusCode: 409 });
 			expect(await current(projectId)).toHaveLength(3);
 		} else {
-			await createAssetsRepository(db).claimAssetForDeletion(ids[0]!);
+			await createAssetsRepository(db).commitAssetDeletion(ids[0]!, projectId, { id: creatorId, role: 'ADMIN' });
 			expect(await current(projectId)).toEqual(ids.slice(1).map((id, videoSortOrder) => ({ id, videoSortOrder })));
-			expect((await db.asset.findUniqueOrThrow({ where: { id: ids[0]! } })).status).toBe('DELETING');
+			expect((await db.asset.findUniqueOrThrow({ where: { id: ids[0]! } })).status).toBe('DELETED');
 		}
 	});
 	it('refuses reorder for an over-limit legacy project without removing videos', async () => {

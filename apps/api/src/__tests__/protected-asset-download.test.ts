@@ -24,8 +24,7 @@ const service = createAssetsService({
 		findAssetByIdForDownload: mocks.findById,
 		upsertBannedIp: mocks.upsertBan,
 		findAssetByIdWithProject: vi.fn(),
-		claimAssetForDeletion: vi.fn(),
-		completeAssetDeletion: vi.fn(),
+		commitAssetDeletion: vi.fn(),
 	},
 });
 
