@@ -9,11 +9,15 @@ permissions:
   contents: read
 
 jobs:
-  verify:
-    runs-on: ubuntu-latest
-    outputs:
-      integration: ${{ steps.changes.outputs.integration }}
-
+  hosted_transport:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/diagnose/hosted-deploy-link-20261231'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.runner }}
+    permissions: {}
+    timeout-minutes: 2
     steps:
       - name: Compare public API and deployment connections from this runner
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/diagnose/hosted-deploy-link-20261231'
@@ -22,7 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import os, socket, ssl, time, http.client, urllib.parse
+          import os, socket, ssl, http.client, urllib.parse
           target = urllib.parse.urlsplit(os.environ['API_BASE'])
           assert target.scheme == 'https' and target.hostname and target.port is None
           def check_api():
@@ -34,6 +38,12 @@ jobs:
                   r.read(4096)
               except OSError as e:print('API',type(e).__name__,flush=True)
               finally:conn.close()
+          try:
+              c=http.client.HTTPSConnection("api.github.com",timeout=6)
+              c.request("HEAD","/",headers={"User-Agent":"PCU deployment check"})
+              print("Control HTTPS",c.getresponse().status,flush=True)
+              c.close()
+          except OSError as e:print("Control HTTPS",type(e).__name__,flush=True)
           check_api()
           try:
               with socket.create_connection((target.hostname,5050),timeout=12) as ssh:
@@ -43,6 +53,12 @@ jobs:
           check_api()
           PY
 
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      integration: ${{ steps.changes.outputs.integration }}
+
+    steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
