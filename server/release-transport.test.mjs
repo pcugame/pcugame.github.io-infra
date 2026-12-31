@@ -5,6 +5,18 @@ import { runStage } from './pull/apply.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/release-api-cutover.yml', import.meta.url), 'utf8');
 
+test('integration seeds are mounted read-only outside the distributable runtime image', () => {
+  const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+  const runner = read('apps/api/Dockerfile').split(' AS runner')[1];
+  assert.match(runner, /COPY --from=builder \/app\/apps\/api\/prisma\/migrations /);
+  assert.doesNotMatch(runner, /COPY .*\/apps\/api\s|COPY .*\/api\/prisma\s|COPY .*seed\.ts/);
+  const initializer = read('docker-compose.integration.yml').split(/^  db-init:/m)[1].split(/^  \S/m)[0];
+  assert.match(initializer, /\.\/apps\/api\/prisma\/seed\.ts:\/app\/apps\/api\/prisma\/seed\.ts:ro/);
+  const ignored = read('.dockerignore').split(/\r?\n/);
+  for (const pattern of ['**/.env', '**/.env.*', '**/.npmrc', '**/*.pem', '**/*.key', '**/pcu-app.json.asc',
+    'apps/api/storage/', 'apps/api/backups/', 'server/', 'assets/']) assert.ok(ignored.includes(pattern), pattern);
+});
+
 test('manual transfer seals only the verified image for the pinned production recipient', () => {
   const transfer = workflow.replaceAll('\r\n', '\n').split('\n  prepare_transfer:\n')[1].split(/\n  [a-z_]+:\n/)[0];
   assert.match(transfer, /inputs.operation == 'prepare-transfer'/);

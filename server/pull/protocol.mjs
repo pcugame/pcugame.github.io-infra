@@ -76,23 +76,28 @@ export function verifiedPhase(request, statuses, key = publicKey) {
 }
 
 export function github(token, fetchImpl = fetch, pause = sleep) {
-  return async (path, status) => {
-    if (status && !token) throw new Error('Missing production status credential');
+  const request = githubApi(token, fetchImpl, pause);
+  return (path, status) => request('/repos/' + repo + path, status);
+}
+
+export function githubApi(token, fetchImpl = fetch, pause = sleep) {
+  return async (path, body) => {
+    if (body && !token) throw new Error('Missing production status credential');
     const options = {
       headers: {
         Accept: 'application/vnd.github+json', ...(token && { Authorization: 'Bearer ' + token }),
-        ...(status && { 'Content-Type': 'application/json' }),
+        ...(body && { 'Content-Type': 'application/json' }),
         'User-Agent': 'pcu-production-pull', 'X-GitHub-Api-Version': '2022-11-28',
       },
-      ...(status && { method: 'POST', body: JSON.stringify(status) }),
+      ...(body && { method: 'POST', body: JSON.stringify(body) }),
       redirect: 'error',
     };
-    // A short network outage can interrupt the Pages handoff. Only repeat
-    // reads and delivery of the same signed receipt, never an operation.
+    // Bounded retries cover identity lookups, short-lived grants and delivery
+    // of the same signed receipt. Never repeat a deployment operation.
     for (let attempt = 0; ; attempt++) {
       let response;
       try {
-        response = await fetchImpl(`https://api.github.com/repos/${repo}${path}`,
+        response = await fetchImpl(`https://api.github.com${path}`,
           { ...options, signal: AbortSignal.timeout(15000) });
         if (response.ok) return await response.json();
       } catch {

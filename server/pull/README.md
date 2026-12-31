@@ -4,6 +4,9 @@
 [Deploy Release](../../.github/workflows/release-api-cutover.yml)를 `master`에서 수동 실행한다.
 [작업별 순서와 복구 조건](../../docs/operations/deployment.md)을 먼저 확인한다.
 
+공개 이미지와 GitHub App으로 전환할 때는 [소유자에게 요청할 두 작업](OWNER.md)을 먼저 완료한다.
+전환 전까지 기존 요청 형식과 아래 운영 설정을 유지한다.
+
 ## 연결과 권한
 
 - 한국 IP와 Tailscale로 제한한 관리 연결을 그대로 둔다. CI에 서버 SSH 키나 네트워크 참여 권한을 주지 않는다.
