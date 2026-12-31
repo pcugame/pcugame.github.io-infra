@@ -3,6 +3,7 @@ import { sendOk } from '../../shared/http.js';
 import type { createPublicService } from './service.js';
 
 export interface PublicControllerDependencies {
+	buildPackageReviewEnabled?: boolean;
 	service: ReturnType<typeof createPublicService>;
 }
 
@@ -11,7 +12,10 @@ export function createPublicController(deps: PublicControllerDependencies): Fast
 	return async function publicController(app): Promise<void> {
 		app.addHook('onSend', async (_request, reply) => { reply.header('Cache-Control', 'private, no-store'); });
 		app.get('/upload-config', async (_request, reply) => {
-			sendOk(reply, { materialMaxCount: 5, materialMaxBytes: 50 * 1024 * 1024 });
+			sendOk(reply, {
+				materialMaxCount: 5, materialMaxBytes: 50 * 1024 * 1024,
+				...(deps.buildPackageReviewEnabled ? { buildPackageReviewEnabled: true } : {}),
+			});
 		});
 		/** GET /api/public/years — list years with published project counts */
 		app.get('/years', async (request, reply) => {

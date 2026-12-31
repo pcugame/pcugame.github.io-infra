@@ -1,3 +1,5 @@
+import { BuildReviewPanel } from '../../features/admin/build-reviews/BuildReviewPanel';
+import { useConfirmation } from '../../components/ui/useConfirmation';
 import { submissionMode } from '../../lib/auth/roles';
 import { StatusBadge } from '../../components/ui';
 import { AwardSettings } from '../../features/admin/awards/AwardSettings';
@@ -6,7 +8,7 @@ import { StudioPreview } from '../../features/project-submission/studio/StudioPr
 import { usePreventWindowClose } from '../../components/common/usePreventWindowClose';
 import { effectiveExternalLinks } from '../../components/project/externalLinks';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -73,6 +75,8 @@ export default function AdminProjectEditPage() {
 }
 
 function ProjectEditor({ project, isPrivileged, canEditContent }: { project: AdminProjectDetail; isPrivileged: boolean; canEditContent: boolean }) {
+	const { requestConfirmation, confirmation } = useConfirmation();
+	const navigate = useNavigate();
 	const id = project.id;
  const { user } = useMe();
  const [exceptionReason, setExceptionReason] = useState('');
@@ -154,7 +158,10 @@ function ProjectEditor({ project, isPrivileged, canEditContent }: { project: Adm
 				setBaselineStatus(response.status);
 				qc.setQueryData(queryKeys.adminProject(id), response);
 			}
-   await queue.applyChanges();
+   if (await queue.applyChanges() === 'review') {
+    setNotice('운영자가 빌드를 검토하고 있습니다. 검토와 파일 검증이 끝나면 변경사항을 다시 적용해 주세요.');
+    return;
+   }
    if (wantsPublic) {
     const latest = await adminProjectApi.getDetail(id);
     if (latest.publicationStatus !== 'PUBLIC') {
@@ -209,15 +216,28 @@ function ProjectEditor({ project, isPrivileged, canEditContent }: { project: Adm
     ? [{ assetId: asset.id, kind: asset.kind, originalName: asset.originalName, mimeType: asset.mimeType, sizeBytes: asset.size, downloadUrl: asset.downloadUrl }] : []),
  };
 
+	const listPath = isPrivileged ? '/admin/projects' : '/me/projects';
+	const networkPath = `/admin/projects/${id}/network`;
+	const guardLink = (path: string, title: string) => (event: React.MouseEvent<HTMLAnchorElement>) => {
+		if (pending) { event.preventDefault(); return; }
+		if (!hasChanges || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		event.preventDefault();
+		requestConfirmation({
+			title, description: '적용하지 않은 변경사항은 저장되지 않습니다.',
+			action: '이동', cancel: '계속 수정', destructive: true, onConfirm: () => navigate(path),
+		});
+	};
+
 	const info = { project, form, formId, isPending: pending, canEditContent, onSubmit: onApply };
 
 	return (
 		<div className="admin-project-edit-page">
+			{confirmation}
 
 			{form.formState.errors.status && <p className="field-error" role="alert">{form.formState.errors.status.message}</p>}
 			{!canEditContent && project.canRequestChange && <div className="admin-card" style={{ marginBottom: '1rem' }}><p className="field-hint">이 작품이 속한 연도는 닫혀 있습니다. 변경 내용은 운영자 승인 후 반영됩니다.</p><Link className="btn btn--primary" to={`/me/projects/${id}/change-request`}>수정 요청 작성</Link></div>}
 			<form id={formId} onSubmit={onApply} />
-			<ProjectEditStudio title={<>작품 수정{isPrivileged && project.isIncomplete && <StatusBadge size="sm" tone="warning" className="project-edit-header__status">불완전</StatusBadge>}</>} secondaryAction={<Link className="btn btn--secondary project-edit-header__back" to={isPrivileged ? '/admin/projects' : '/me/projects'} onClick={event => { if (pending || (hasChanges && !window.confirm('적용하지 않은 변경사항이 있습니다. 돌아가시겠어요?'))) event.preventDefault(); }} aria-disabled={pending}>{isPrivileged ? '작품 관리로 돌아가기' : '내 작품으로 돌아가기'}</Link>} step={step} onStepChange={next => { setNotice(''); setStep(next); }} disabled={false} notice={notice}
+			<ProjectEditStudio title={<>작품 수정{isPrivileged && project.isIncomplete && <StatusBadge size="sm" tone="warning" className="project-edit-header__status">불완전</StatusBadge>}</>} secondaryAction={<Link className="btn btn--secondary project-edit-header__back" to={listPath} onClick={guardLink(listPath, '목록으로 돌아가시겠습니까?')} aria-disabled={pending}>{isPrivileged ? '작품 관리로 돌아가기' : '내 작품으로 돌아가기'}</Link>} step={step} onStepChange={next => { setNotice(''); setStep(next); }} disabled={false} notice={notice}
 				introduction={<fieldset className="submission-studio__form-guard" disabled={pending}><AdminProjectBasicInfoForm {...info} section="introduction" />{isPrivileged && project.exhibitionId && <AwardSettings exhibitionId={project.exhibitionId} projectId={id} />}
      {wantsPublic && user?.role === 'ADMIN' && <div className="form-field"><label className="form-field__label" htmlFor="publication-exception">예외 공개 사유 (필수 조건 면제 시)</label><textarea className="form-control" id="publication-exception" value={exceptionReason} maxLength={2000} onChange={event => setExceptionReason(event.target.value)} /><p className="field-hint">파일 검증과 접근 권한은 면제되지 않습니다. 사유와 면제 항목이 기록됩니다.</p></div>}
      <PublicationFeedback readiness={currentReadiness} onStep={setStep} />
@@ -230,6 +250,7 @@ function ProjectEditor({ project, isPrivileged, canEditContent }: { project: Adm
 				files={<>
 					<p className="submission-studio__upload-recommendation">공개하려면 포스터·네이티브 게임·동영상이 필요합니다. WebGL·스크린샷·기타 자료는 선택입니다.</p>
 					<AdminProjectAssetManager canEditContent={canEditContent} studio canRetryVideos={isPrivileged} videoRetryDisabled={pending || hasChanges} webglActions={<Button variant="secondary" size="small" aria-label="웹 빌드 설정" aria-haspopup="dialog" disabled={pending} onClick={() => setShowWebglSettings(true)}>설정</Button>} />
+					{isPrivileged && <BuildReviewPanel projectId={id} />}
 				</>}
 				preview={<StudioPreview exhibitionSelected values={{ title: values.title ?? '', summary: values.summary, members: members.members }} poster={selected('POSTER').at(-1) ?? null} savedPoster={savedPoster} assetChecks={[
 					{ label: '네이티브 빌드', ready: selected('GAME').length > 0 || !!savedGame },
@@ -247,7 +268,7 @@ function ProjectEditor({ project, isPrivileged, canEditContent }: { project: Adm
 				</>}
 				actions={<button type="submit" form={formId} className="btn btn--primary" disabled={!canEditContent || !hasChanges || pending || !validChanges}>{pending ? '적용 중…' : !wantsPublic ? '저장' : project.publicationStatus === 'PUBLIC' ? '변경사항 적용' : '공개 제출'}</button>} />
             <WebglSettingsDialog open={showWebglSettings} busy={pending} onClose={() => setShowWebglSettings(false)}>
-                <WebglDisplaySettingsForm project={project} isPending={pending} onPendingChange={setIsSavingDisplay} expanded />{isPrivileged && <Link className="btn btn--secondary" to={`/admin/projects/${id}/network`} onClick={event => { if (pending || (hasChanges && !window.confirm('적용하지 않은 변경사항이 있습니다. 외부 연결 관리로 이동할까요?'))) event.preventDefault(); }}>게임 외부 연결 관리</Link>}
+                <WebglDisplaySettingsForm project={project} isPending={pending} onPendingChange={setIsSavingDisplay} expanded />{isPrivileged && <Link className="btn btn--secondary" to={networkPath} onClick={guardLink(networkPath, '외부 연결 관리로 이동할까요?')} aria-disabled={pending}>게임 외부 연결 관리</Link>}
             </WebglSettingsDialog>
 
         </div>

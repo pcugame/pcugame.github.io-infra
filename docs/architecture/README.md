@@ -110,7 +110,13 @@ API maintenance는 context-owned runtime과 scheduler에 유지된다.
 
 ## Object 접근 경계
 
-Upload part byte는 browser에서 서명된 capability를 사용하여 Garage로 전송한다.
+[Uppy React](https://uppy.io/docs/react/)의 파일 선택·드롭 기능을 전시 화면에 맞춰 사용한다.
+원본은 [업로드 클라이언트](../../apps/web/src/lib/api/game-upload.ts)가 서버 지정 크기로 나누고,
+조각별 SHA-256을 API에 보내 서명에 포함한다. 서버에 이미 있는 조각은 건너뛴다.
+[Uppy XHR Upload](https://uppy.io/docs/xhr-upload/)가 서명된 PUT의 동시 전송, 진행률과 취소를 맡는다.
+[전송 코드](../../apps/web/src/lib/api/upload-part-transport.ts)는 조각마다 URL과 헤더를 그대로 사용한다.
+세션 복구와 원본 확인은 이 시스템이 담당한다. 전송 성공 후에도 워커 검증이 끝나야 사용할 수 있다.
+[문서와 ZIP 검증 후보 비교](upload-validation.md)에 형식 판별과 구조 검증의 차이를 기록했다.
 API는 session 생성·part 서명·완료 제어와 권한 검사를 수행한다.
 내부 S3 endpoint, browser upload origin과 protected download signing endpoint는 별도 구성한다.
 Public·protected bucket 구분은 저장 위치이며 익명 접근 허용 여부와 동일하지 않다.

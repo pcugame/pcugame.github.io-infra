@@ -2,7 +2,6 @@
 import { resetDirectUploadTasksForTests } from '../lib/upload/directUploadTask';
 afterEach(resetDirectUploadTasksForTests);
 
-import './helpers/dialog';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -10,7 +9,7 @@ import { StrictMode } from 'react';
 import { ProjectPreviewPanel } from '../components/project/ProjectPreviewModal';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DirectGameUploadCompletionResponse, ProjectSubmissionItemStatus, ProjectSubmissionManifestItem } from '../contracts';
+import type { DirectAssetUploadCompletionResponse, ProjectSubmissionItemStatus, ProjectSubmissionManifestItem } from '../contracts';
 import { ProjectSubmissionStudio } from '../features/project-submission/studio/ProjectSubmissionStudio';
 
 const controls = vi.hoisted(() => ({
@@ -211,7 +210,7 @@ describe('submission studio', () => {
 		expect(next.classList.contains('is-ready')).toBe(false);
 		select(container, 'materials', [new File(['image'], 'photo.png', { type: 'image/png' })]);
 		await waitFor(() => expect(next.classList.contains('is-ready')).toBe(false));
-		fireEvent.click(screen.getByRole('button', { name: 'photo.png 더보기' }));
+		fireEvent.keyDown(screen.getByRole('button', { name: 'photo.png 더보기' }), { key: 'Enter' });
   fireEvent.click(screen.getByRole('menuitem', { name: '선택 취소' }));
 		await waitFor(() => expect(next.classList.contains('is-ready')).toBe(false));
 		expect(controls.upload).not.toHaveBeenCalled();
@@ -270,6 +269,33 @@ describe('submission studio', () => {
 		await screen.findByRole('heading', { name: next });
 		expect(controls.submit).not.toHaveBeenCalled();
 		expect(controls.upload).not.toHaveBeenCalled();
+	});
+
+
+	it('lets students return to the editor when only an operator decision remains', async () => {
+		controls.config.mockResolvedValue({ materialMaxCount: 5, materialMaxBytes: 50 * 1024 * 1024, buildPackageReviewEnabled: true });
+		const { container } = mount();
+		await enterMetadata();
+		await goTo(2);
+		expect(await screen.findByText(/실행 HTML과 필요한 파일/)).toBeTruthy();
+		select(container, 'web', [new File(['zip'], 'web.zip', { type: 'application/zip' })]);
+		controls.upload.mockImplementation((_owner, _file, kind, _progress, options) => {
+			const session = {
+				sessionId: 'review-session', owner: { type: 'PROJECT', id: 73 }, kind, generation: 1, partSizeBytes: 16,
+				totalParts: 1, expiresAt: '2030-01-01T00:00:00.000Z', sourceIdentityAlgorithm: 'SHA256_BLOCK_MANIFEST_V1',
+				sourceIdentity: 'a'.repeat(64),
+			};
+			options.onSession(session);
+			return Promise.resolve({ status: 'AWAITING_REVIEW', sessionId: session.sessionId, generation: 1, sizeBytes: 3 });
+		});
+		controls.waitReady.mockImplementation(() => new Promise(() => undefined));
+		fireEvent.click(screen.getByRole('button', { name: '저장' }));
+		const leave = await screen.findByRole('button', { name: '작품 편집으로 돌아가기' });
+		expect(controls.finalize).not.toHaveBeenCalled();
+		expect(controls.cancel).not.toHaveBeenCalled();
+		fireEvent.click(leave);
+		await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/admin/projects/73/edit'));
+		expect(controls.upload).toHaveBeenCalledOnce();
 	});
 
 	it('assigns identical ZIPs by area and retains them across steps without uploading', async () => {
@@ -339,8 +365,8 @@ describe('submission studio', () => {
 		const first = new File(['first'], 'first.png', { type: 'image/png' });
 		const second = new File(['second'], 'second.png', { type: 'image/png' });
 		const poster = new File(['poster'], 'poster.png', { type: 'image/png' });
-		let finishPoster!: (value: DirectGameUploadCompletionResponse) => void;
-		controls.upload.mockImplementation((_owner, file: File, kind, _progress, options): Promise<DirectGameUploadCompletionResponse> => {
+		let finishPoster!: (value: DirectAssetUploadCompletionResponse) => void;
+		controls.upload.mockImplementation((_owner, file: File, kind, _progress, options): Promise<DirectAssetUploadCompletionResponse> => {
 			const session = {
 				sessionId: file.name,
 				owner: { type: 'PROJECT', id: 73 },
@@ -436,7 +462,7 @@ describe.each(['user', 'admin'] as const)('%s optional submission assets', mode 
   expect(within(checklist).getByText('3 / 3')).toBeTruthy();
   select(container, entry.zone, [new File(['data'], entry.name)]);
   expect(within(checklist).getByText(entry.label).closest('li')?.textContent).toContain('선택 완료');
-  fireEvent.click(screen.getByRole('button', { name: `${entry.name} 더보기` }));
+  fireEvent.keyDown(screen.getByRole('button', { name: `${entry.name} 더보기` }), { key: 'Enter' });
   fireEvent.click(screen.getByRole('menuitem', { name: '선택 취소' }));
   expect(within(checklist).getByText(entry.label).closest('li')?.textContent).toContain('선택 안 함');
   await goTo(3);
@@ -493,7 +519,7 @@ it('shows the fourth-step preview at the public modal size with local media and 
 	expect(controls.upload).not.toHaveBeenCalled();
 	await goTo(2);
 	fireEvent.click(screen.getByRole('tab', { name: /^기타 자료/ }));
-	fireEvent.click(screen.getByRole('button', { name: 'first.png 더보기' }));
+	fireEvent.keyDown(screen.getByRole('button', { name: 'first.png 더보기' }), { key: 'Enter' });
 	fireEvent.click(screen.getByRole('menuitem', { name: '선택 취소' }));
 	expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:first.png');
 	expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:clip.mp4');
@@ -575,31 +601,29 @@ describe.each(['user', 'admin'] as const)('%s registration enhancements', mode =
 		expect(Array.from(container.querySelectorAll('.member-row input')).map(input => (input as HTMLInputElement).value)).toEqual(['', '', '', '']);
 	});
 	it('returns directly when pristine and confirms cancellation or approval for input', async () => {
-		const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
 		const { unmount } = mount(mode);
 		fireEvent.click(screen.getByRole('button', { name: backLabel }));
-		expect(confirm).not.toHaveBeenCalled();
+		expect(screen.queryByRole('alertdialog')).toBeNull();
 		expect(screen.getByTestId('location').textContent).toBe(mode === 'admin' ? '/admin/projects' : '/me/projects');
 		unmount();
 		mount(mode);
 		await enterMetadata();
 		fireEvent.click(screen.getByRole('button', { name: backLabel }));
-		expect(confirm).toHaveBeenCalledOnce();
+		expect(screen.getByRole('alertdialog', { name: '목록으로 돌아가시겠습니까?' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: '계속 작성' }));
 		expect(screen.getByTestId('location').textContent).toBe('/');
-		confirm.mockReturnValue(true);
 		fireEvent.click(screen.getByRole('button', { name: backLabel }));
+		fireEvent.click(screen.getByRole('button', { name: '목록으로 돌아가기' }));
 		expect(screen.getByTestId('location').textContent).toBe(mode === 'admin' ? '/admin/projects' : '/me/projects');
-		confirm.mockRestore();
 	});
 	it('confirms leaving with only a selected file', async () => {
-		const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
 		const { container } = mount(mode);
 		await goTo(2);
 		select(container, 'native', [new File(['zip'], 'game.zip')]);
 		fireEvent.click(screen.getByRole('button', { name: backLabel }));
-		expect(confirm).toHaveBeenCalledOnce();
+		expect(screen.getByRole('alertdialog', { name: '목록으로 돌아가시겠습니까?' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: '계속 작성' }));
 		expect(screen.getByTestId('location').textContent).toBe('/');
-		confirm.mockRestore();
 	});
 	it.each([true, false])('follows visibility feature flag %s', enabled => {
 		controls.visibilityEnabled = enabled;

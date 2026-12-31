@@ -84,6 +84,7 @@ export function SubmissionMixedFilesSelection({
 	onPendingZipChange,
 	limits,
 	materialLimits,
+	multiEngine,
 	webglUploadHint,
 }: {
 	files: SubmissionFilesState;
@@ -91,6 +92,7 @@ export function SubmissionMixedFilesSelection({
 	onPendingZipChange: (count: number) => void;
 	limits: ClientUploadLimits;
 	materialLimits?: MaterialUploadLimits;
+	multiEngine?: boolean;
 	webglUploadHint: string;
 }) {
 	const [zipFiles, setZipFiles] = useState<{ id: number; file: File }[]>([]);
@@ -110,7 +112,7 @@ export function SubmissionMixedFilesSelection({
 		<fieldset className="form-section form-section--plain submission-file-fieldset">
 			<legend className="submission-file-heading">
 				<span>게임·미디어·자료</span>
-				<SubmissionFilesHelp webglUploadHint={webglUploadHint} />
+				<SubmissionFilesHelp webglUploadHint={webglUploadHint} multiEngine={multiEngine} />
 			</legend>
 			<ProjectUploadDropZone
 				zone="files"

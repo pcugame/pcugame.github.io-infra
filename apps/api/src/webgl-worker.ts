@@ -1,3 +1,4 @@
+import { createBuildReviewRepository } from './modules/build-review/repository.js';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { createPrismaClientForDatabase } from './lib/prisma-client.js';
@@ -24,10 +25,11 @@ export async function runWebglWorker(): Promise<void> {
 	process.once('SIGINT', stop);
 	try {
 		const graph = createWebglProcessingGraph({
+			reviews: config.BUILD_PACKAGE_REVIEW_ENABLED ? createBuildReviewRepository(prisma) : undefined,
 			publicBucket: config.S3_BUCKET_PUBLIC,
 			protectedBucket: config.S3_BUCKET_PROTECTED,
 			storage,
-			repository: createWebglProcessingRepository(prisma),
+			repository: createWebglProcessingRepository(prisma, { buildPackageReviewEnabled: config.BUILD_PACKAGE_REVIEW_ENABLED }),
 			ids: createCryptoIdGenerator(),
 			clock: createSystemClock(),
 			logger,

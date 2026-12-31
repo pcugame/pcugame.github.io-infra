@@ -63,7 +63,10 @@ export async function runVotingSmoke({
 		.update(header)
 		.update(Buffer.concat(digests))
 		.digest('hex');
-	const upload = await admin(`exhibitions/${exhibition.id}/direct-poster-upload-sessions`, {
+	const upload = await admin('direct-asset-upload-sessions', {
+		owner: { type: 'EXHIBITION', id: exhibition.id },
+		kind: 'POSTER',
+		clientUploadId: crypto.randomUUID(),
 		voteId: vote.id,
 		originalName: 'voting.png',
 		totalBytes: bytes.length,

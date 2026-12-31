@@ -4,6 +4,7 @@ import cookie from '@fastify/cookie';
 import { serializerCompiler, validatorCompiler } from '@fastify/type-provider-zod';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DirectAssetUploadCreationLookupSchema, DirectAssetUploadCreationSchema } from '@pcu/contracts';
+import { createPrismaClientForDatabase } from '../lib/prisma-client.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { createIsolatedMigratedDatabase } from './helpers/isolated-migrated-database.js';
 import { registerAuth } from '../plugins/auth.js';
@@ -120,7 +121,8 @@ describe.runIf(enabled)('durable direct upload creation HTTP contract (real Post
 		return db.project.create({ data: { exhibitionId, creatorId: actorId, slug: randomUUID(), title: 'Upload recovery', status: 'PUBLISHED' } });
 	}
 	function post(projectId: number, payload = body(), instance = app, kind = 'game', actorHeaders = headers) {
-		return instance.inject({ method: 'POST', url: `/api/admin/projects/${projectId}/direct-${kind}-upload-sessions`, headers: actorHeaders, payload });
+		return instance.inject({ method: 'POST', url: '/api/admin/direct-asset-upload-sessions', headers: actorHeaders,
+			payload: { ...payload, owner: { type: 'PROJECT', id: projectId }, kind: kind.toUpperCase() } });
 	}
 	function lookup(clientUploadId: string, instance = app, actorHeaders = headers) {
 		return instance.inject({ method: 'GET', url: `/api/admin/direct-asset-upload-creations/${clientUploadId}`, headers: actorHeaders });
@@ -146,6 +148,75 @@ describe.runIf(enabled)('durable direct upload creation HTTP contract (real Post
 		expect(DirectAssetUploadCreationLookupSchema.parse(observed.json().data)).toEqual({ status: 'OBSERVED', session: created });
 		expect(storage.createMultipart).toHaveBeenCalledOnce();
 		expect(await db.assetUploadSession.count({ where: { userId: actorId, clientUploadId: payload.clientUploadId } })).toBe(1);
+	});
+
+	it.each(['game', 'webgl', 'video', 'image', 'poster', 'document', 'attachment'])(
+		'reuses a %s upload reservation when the page updates during the release', async kind => {
+			const p = await project();
+			const payload = body();
+			const url = `/api/admin/projects/${p.id}/direct-${kind}-upload-sessions`;
+			const previous = await app.inject({ method: 'POST', url, headers, payload });
+			expect(previous.statusCode, previous.body).toBe(201);
+			const current = await post(p.id, payload, app, kind);
+			expect(current.statusCode, current.body).toBe(201);
+			expect(current.json().data).toEqual(previous.json().data);
+			expect(storage.createMultipart).toHaveBeenCalledOnce();
+		},
+	);
+
+	it.each(['image', 'poster'])('binds the previous exhibition %s URL to its owner and type', async kind => {
+		const payload = { ...body(), declaredMimeType: 'image/png', originalName: 'award.png' };
+		const url = `/api/admin/exhibitions/${exhibitionId}/direct-${kind}-upload-sessions`;
+		const owner = { type: 'EXHIBITION', id: exhibitionId };
+		for (const extra of [{ owner }, { kind: 'GAME' }, { clientUploadId: undefined }]) {
+			const invalid = await app.inject({ method: 'POST', url, headers, payload: { ...payload, ...extra } });
+			expect(invalid.statusCode).toBe(400);
+		}
+		expect(storage.createMultipart).not.toHaveBeenCalled();
+		const current = await app.inject({ method: 'POST', url: '/api/admin/direct-asset-upload-sessions',
+			headers, payload: { ...payload, owner, kind: kind.toUpperCase() } });
+		expect(current.statusCode, current.body).toBe(201);
+		const previous = await app.inject({ method: 'POST', url, headers, payload });
+		expect(previous.statusCode, previous.body).toBe(201);
+		expect(previous.json().data).toEqual(current.json().data);
+		expect(storage.createMultipart).toHaveBeenCalledOnce();
+		await db.assetUploadSession.update({ where: { id: current.json().data.sessionId }, data: { state: 'CANCELLED' } });
+	});
+
+	it('validates the shared creation and signing bodies before reserving storage', async () => {
+		const p = await project();
+		const payload = { ...body(), owner: { type: 'PROJECT', id: p.id }, kind: 'GAME' };
+		const url = '/api/admin/direct-asset-upload-sessions';
+		for (const invalid of [{ clientUploadId: undefined }, { owner: undefined }, { kind: 'AUDIO' }, { projectId: p.id }]) {
+			const response = await app.inject({ method: 'POST', url, headers, payload: { ...payload, ...invalid } });
+			expect(response.statusCode, response.body).toBe(400);
+		}
+		expect(storage.createMultipart).not.toHaveBeenCalled();
+		const created = await app.inject({ method: 'POST', url, headers, payload });
+		expect(created.statusCode, created.body).toBe(201);
+		const sessionUrl = url + '/' + created.json().data.sessionId;
+		for (const [path, parts] of [['part-urls', []], ['complete', [{ partNumber: 1, sizeBytes: 5 }]]] as const) {
+			const response = await app.inject({ method: 'POST', url: sessionUrl + '/' + path, headers, payload: { generation: 1, parts } });
+			expect(response.statusCode, response.body).toBe(400);
+		}
+		expect(storage.completeMultipart).not.toHaveBeenCalled();
+	});
+
+	it('keeps future UTC upload deadlines live on connections that start in Korea time', async () => {
+		const url = new URL(database.url);
+		url.searchParams.set('options', url.searchParams.get('options') + ' -c timezone=Asia/Seoul');
+		const regional = createPrismaClientForDatabase(url.toString());
+		try {
+			const p = await project();
+			const response = await post(p.id);
+			expect(response.statusCode, response.body).toBe(201);
+			const rows = await regional.$queryRaw<Array<{ live: boolean }>>`
+				SELECT "expires_at" > clock_timestamp() AS live FROM "asset_upload_sessions"
+				WHERE "id" = ${response.json().data.sessionId}`;
+			expect(rows).toEqual([{ live: true }]);
+		} finally {
+			await regional.$disconnect();
+		}
 	});
 
 	it('converges concurrent creates while the first S3 call is still in flight', async () => {
@@ -218,8 +289,8 @@ describe.runIf(enabled)('durable direct upload creation HTTP contract (real Post
 			exhibitionId, title: randomUUID(), guidance: '', maxSelections: 1,
 		} })));
 		for (const vote of [undefined, votes[0]]) {
-			const payload = { ...body(), ...(vote ? { voteId: vote.id } : {}) };
-			const url = `/api/admin/exhibitions/${exhibitionId}/direct-poster-upload-sessions`;
+			const payload = { ...body(), owner: { type: 'EXHIBITION', id: exhibitionId }, kind: 'POSTER', ...(vote ? { voteId: vote.id } : {}) };
+			const url = '/api/admin/direct-asset-upload-sessions';
 			const first = await app.inject({ method: 'POST', url, headers, payload });
 			expect(first.statusCode, first.body).toBe(201);
 			const retry = await (await createApp()).inject({ method: 'POST', url, headers, payload });

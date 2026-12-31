@@ -1,3 +1,4 @@
+import { useConfirmation } from '../components/ui/useConfirmation';
 import { WebglViewport } from '../components/project/WebglViewport';
 import { GraphicsAccelerationGate } from '../components/project/GraphicsAccelerationGate';
 import { useViewerKey } from '../lib/query';
@@ -41,10 +42,12 @@ export default function ProjectPlayPage() {
 function RunningPlayer({ initialProject }: { initialProject: PublicProjectDetailResponse }) {
 	// Refetches and settings saves must not alter an already running game's viewport or URL.
 	const [project, setProject] = useState(initialProject);
+	const { requestConfirmation, confirmation } = useConfirmation();
 	const [restartCount, setRestartCount] = useState(0);
 
 	return (
 		<main className={`project-play-page${project.webglUrl && (project.webglDisplayKind === 'responsive' || (project.webglDisplayWidth && project.webglDisplayHeight)) ? ' project-play-page--sized' : ''}`}>
+			{confirmation}
 			<header className="project-play-page__header">
 				<div>
 					<span>WebGL Player</span>
@@ -59,12 +62,15 @@ function RunningPlayer({ initialProject }: { initialProject: PublicProjectDetail
 				<GraphicsAccelerationGate key={project.id} projectId={project.id}>
 				<section className="project-play-page__help" aria-label="게임 실행 안내">
 					<div className="project-play-page__actions">
-						<button type="button" className="btn btn--secondary btn--small" onClick={() => {
-							if (window.confirm('게임을 다시 시작할까요? 저장하지 않은 진행 상황은 사라질 수 있습니다.')) {
+						<button type="button" className="btn btn--secondary btn--small" onClick={() => requestConfirmation({
+							title: '게임을 다시 시작할까요?',
+							description: '저장하지 않은 진행 상황은 사라질 수 있습니다.',
+							action: '다시 시작',
+							onConfirm: () => {
 								setProject(initialProject);
-								setRestartCount((count) => count + 1);
-							}
-						}}>게임 다시 시작</button>
+								setRestartCount(count => count + 1);
+							},
+						})}>게임 다시 시작</button>
 						{project.gameDownloadUrl && <a className="btn btn--secondary btn--small" href={project.gameDownloadUrl} download>게임 다운로드 (ZIP)</a>}
 					</div>
 					<p>처음 실행할 때는 게임 파일 다운로드에 시간이 걸릴 수 있습니다.</p>

@@ -1,3 +1,4 @@
+import { UppyFileInput } from '../../components/common/UppyPicker';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getDirectAssetUploadStatus, waitForDirectAssetReady, type DirectAssetUploadSession } from '../../lib/api/game-upload';
 import { getApiErrorMessage } from '../../lib/api';
@@ -82,8 +83,8 @@ export function VotePosterUpload({ voteId, exhibitionId, onReady }: {
 	}
 	return <div className="vote-upload form-field">
 		<label className="form-field form-field__label">투표 전용 포스터 업로드
-			<input className="form-file form-control" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={busy || !canContinue}
-				onChange={event => { const chosen = event.target.files?.[0]; if (chosen) { selectFiles([chosen]); setFile(chosen); void upload(chosen); } }} />
+			<UppyFileInput className="form-file form-control" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={busy || !canContinue}
+				onFiles={([chosen]) => { if (chosen) { selectFiles([chosen]); setFile(chosen); void upload(chosen); } }} />
 		</label>
 		<p className="field-hint">이 이미지를 투표 화면에 공개합니다. 작품·전시회 원본 포스터는 변경하지 않습니다.</p>
 		<p role="status" className="field-hint">{status}</p>

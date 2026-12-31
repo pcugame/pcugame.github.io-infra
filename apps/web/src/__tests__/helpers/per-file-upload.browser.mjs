@@ -1,23 +1,30 @@
 // Run from the repository root. PLAYWRIGHT_MODULE may point to an existing installation.
-// Exercises the production XHR adapter against real HTTP on a separate origin.
+// Exercises the production Uppy transport against real HTTP on a separate origin.
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+const screenshots = join(tmpdir(), 'per-file-upload-browser');
 import { createServer as createViteServer } from 'vite';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
 let webOrigin;
 const sessions = new Map();
+const multipart = { signed: [], attempts: [], completed: [], receipts: [] };
+const zip = 'split-upload.zip';
+const throttled = 'rate-limited.png';
+const throttleAttempts = [];
 const puts = [], options = [], aborts = [];
 const api = createServer(async (req, res) => {
  if (req.headers.origin) {
   res.setHeader('Access-Control-Allow-Origin', webOrigin);
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'content-type,x-amz-checksum-sha256,x-upload-signature');
-  if (!req.url.includes('hidden-etag')) res.setHeader('Access-Control-Expose-Headers', 'ETag');
+  res.setHeader('Access-Control-Allow-Headers', 'content-type,x-amz-checksum-sha256');
+  if (!req.url.includes('hidden-etag')) res.setHeader('Access-Control-Expose-Headers', 'ETag, Retry-After');
  }
  if (req.method === 'OPTIONS') { options.push(req.headers['access-control-request-headers']); res.writeHead(204).end(); return; }
  const chunks = [];
@@ -29,7 +36,20 @@ const api = createServer(async (req, res) => {
  const send = data => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ ok: true, data })); };
  if (req.method === 'PUT') {
   const checksum = createHash('sha256').update(body).digest('base64');
-  if (req.headers['x-amz-checksum-sha256'] !== checksum || req.headers['x-upload-signature'] !== 'fixture-signed-header') { res.writeHead(403).end(); return; }
+  if (req.headers['x-amz-checksum-sha256'] !== checksum || req.headers['content-type'] !== 'application/octet-stream') { res.writeHead(403).end(); return; }
+  if (req.url.startsWith('/parts/')) {
+   const [, , batch, number] = req.url.split('/').map(Number);
+   multipart.attempts.push([batch, number, body.toString()]);
+   // The second part's first capability has expired. Confirm the others out of order.
+   if (batch === 1 && number === 2) { res.writeHead(403).end(); return; }
+   res.setHeader('ETag', `"part-${number}"`);
+   setTimeout(() => { multipart.receipts.push(number); res.end(); }, number === 1 ? 400 : 30);
+   return;
+  }
+  if (sessions.get(req.url.split('/')[2])?.originalName === throttled) {
+   throttleAttempts.push(Date.now());
+   if (throttleAttempts.length === 1) { res.writeHead(429, { 'Retry-After': '2' }).end(); return; }
+  }
   puts.push({ url: req.url, bytes: body.length });
   res.setHeader('ETag', `"${checksum}"`);
   // Delay acknowledgement after all upload bytes have left the browser.
@@ -37,16 +57,32 @@ const api = createServer(async (req, res) => {
   return;
  }
  const request = body.length ? JSON.parse(body.toString()) : {};
- if (req.method === 'POST' && req.url.endsWith('/direct-image-upload-sessions')) {
+ if (req.method === 'POST' && req.url.endsWith('/direct-asset-upload-sessions')) {
   const sessionId = `session-${sessions.size + 1}`;
-  const session = { ...request, owner: { type: 'PROJECT', id: 7 }, kind: 'IMAGE', sessionId, generation: 1, state: 'UPLOADING', partSizeBytes: request.totalBytes, totalParts: 1, expiresAt: '2030-01-01T00:00:00Z', parts: [] };
+  const partSizeBytes = request.originalName === zip ? 4 : request.totalBytes;
+  const session = { ...request, sessionId, generation: 1, state: 'UPLOADING', partSizeBytes, totalParts: Math.ceil(request.totalBytes / partSizeBytes), expiresAt: '2030-01-01T00:00:00Z', parts: [] };
   sessions.set(sessionId, session); send(session); return;
  }
  const id = req.url.split('/')[4];
  const session = sessions.get(id);
  if (!session) { res.writeHead(404).end(); return; }
- if (req.url.endsWith('/part-urls')) { send({ generation: 1, parts: request.parts.map(part => ({ partNumber: part.partNumber, url: `http://127.0.0.1:${api.address().port}/storage/${id}`, requiredHeaders: { 'x-amz-checksum-sha256': part.checksumSha256, 'x-upload-signature': 'fixture-signed-header' } })) }); return; }
- if (req.url.endsWith('/complete')) { session.state = 'VERIFYING'; session.readyAt = Date.now() + 500; send({ status: 'VERIFYING', sessionId: id, generation: 1, sizeBytes: session.totalBytes }); return; }
+ if (req.url.endsWith('/part-urls')) {
+  const split = session.originalName === zip;
+  if (split) multipart.signed.push(request.parts.map(part => part.partNumber));
+  send({ generation: 1, expiresAt: session.expiresAt, parts: request.parts.map(part => ({
+   partNumber: part.partNumber,
+   url: `http://127.0.0.1:${api.address().port}` + (split ? `/parts/${multipart.signed.length}/${part.partNumber}` : `/storage/${id}`),
+   requiredHeaders: { 'x-amz-checksum-sha256': part.checksumSha256, 'content-type': 'application/octet-stream' },
+  })).reverse() });
+  return;
+ }
+ if (req.url.endsWith('/complete')) {
+  if (session.originalName === zip) multipart.completed.push(request.parts);
+  session.state = 'VERIFYING';
+  session.readyAt = Date.now() + 500;
+  send({ status: 'VERIFYING', sessionId: id, generation: 1, sizeBytes: session.totalBytes });
+  return;
+ }
  if (req.method === 'DELETE') { session.state = 'CANCELLED'; res.writeHead(204).end(); return; }
  if (session.readyAt && Date.now() >= session.readyAt) session.state = 'READY';
  send(session);
@@ -75,10 +111,10 @@ try {
  await page.waitForFunction(() => document.querySelector('[data-file-id="three"]')?.getAttribute('data-phase') === 'ready');
  assert.equal(await page.locator('[data-file-id="two"]').getAttribute('data-phase'), 'cancelled');
  assert.equal(sessions.size, 3);
- await mkdir('/tmp/per-file-upload-browser', { recursive: true });
- await page.screenshot({ path: '/tmp/per-file-upload-browser/desktop.png' });
+ await mkdir(screenshots, { recursive: true });
+ await page.screenshot({ path: join(screenshots, 'desktop.png') });
  await page.setViewportSize({ width: 390, height: 844 });
- await page.screenshot({ path: '/tmp/per-file-upload-browser/mobile.png' });
+ await page.screenshot({ path: join(screenshots, 'mobile.png') });
  const overflow = await page.locator('.upload-file-row').evaluateAll(rows => rows.some(row => row.scrollWidth > row.clientWidth + 1));
  assert.equal(overflow, false, 'mobile rows must not overflow');
  const retry = page.locator('[data-file-id="two"]').getByRole('button', { name: /재시도$/ });
@@ -88,13 +124,34 @@ try {
  assert.equal(puts.filter(put => put.url.endsWith('session-1')).length, 1);
  assert.equal(puts.filter(put => put.url.endsWith('session-3')).length, 1);
  assert.ok(aborts.some(url => url.endsWith('session-2')), 'XHR abort must interrupt HTTP upload');
- assert.ok(options.some(headers => headers.includes('x-upload-signature') && headers.includes('x-amz-checksum-sha256')));
+ assert.ok(options.some(headers => headers.includes('content-type') && headers.includes('x-amz-checksum-sha256')));
+ const split = await page.evaluate(name => window.uploadProbe.uploadDirectAssetFile(
+  7, new File(['abcdefghijklmn'], name, { type: 'application/zip' }), 'GAME',
+ ), zip);
+ assert.equal(split.status, 'VERIFYING');
+ assert.equal(sessions.get(split.sessionId).kind, 'GAME');
+ assert.deepEqual(sessions.get(split.sessionId).owner, { type: 'PROJECT', id: 7 });
+ assert.deepEqual(multipart.signed, [[1, 2, 3, 4], [2]], 'renew only the expired part');
+ assert.deepEqual(multipart.attempts.toSorted((a, b) => a[0] - b[0] || a[1] - b[1]),
+  [[1, 1, 'abcd'], [1, 2, 'efgh'], [1, 3, 'ijkl'], [1, 4, 'mn'], [2, 2, 'efgh']]);
+ assert.notEqual(multipart.receipts[0], 1, 'test must deliver acknowledgements out of order');
+ assert.deepEqual(multipart.completed, [[1, 2, 3, 4].map(partNumber => ({
+  partNumber, etag: `"part-${partNumber}"`, sizeBytes: partNumber === 4 ? 2 : 4,
+ }))]);
+ const limited = await page.evaluate(name => window.uploadProbe.uploadDirectAssetFile(
+  7, new File(['throttle'], name, { type: 'image/png' }), 'IMAGE',
+ ), throttled);
+ assert.equal(limited.status, 'VERIFYING');
+ assert.equal(throttleAttempts.length, 2);
+ assert.ok(throttleAttempts[1] - throttleAttempts[0] >= 2_000, 'respect the exposed Retry-After header on a cross-origin PUT');
  const hidden = await page.evaluate(async port => {
   const body = new Blob(['etag']); const bytes = await crypto.subtle.digest('SHA-256', await body.arrayBuffer()); const checksum = btoa(String.fromCharCode(...new Uint8Array(bytes)));
-  const response = await window.uploadProbe.putUploadPart({ url: `http://127.0.0.1:${port}/hidden-etag`, requiredHeaders: { 'x-amz-checksum-sha256': checksum, 'x-upload-signature': 'fixture-signed-header' } }, body);
-  return response.headers.get('etag');
+  try {
+   await window.uploadProbe.uploadPartBatch([{ partNumber: 1, body, url: `http://127.0.0.1:${port}/hidden-etag`, requiredHeaders: { 'x-amz-checksum-sha256': checksum, 'content-type': 'application/octet-stream' } }], { progress() {}, confirm() {} });
+   return false;
+  } catch (error) { return error.message.includes('ETag'); }
  }, api.address().port);
- assert.equal(hidden, null, 'browser must hide ETag when CORS does not expose it');
+ assert.equal(hidden, true, 'browser must hide ETag when CORS does not expose it');
  assert.deepEqual(errors, []);
- console.log(JSON.stringify({ result: 'passed', origins: [webOrigin, `http://127.0.0.1:${api.address().port}`], sessions: sessions.size, puts, aborts, preflights: options.length, screenshots: '/tmp/per-file-upload-browser' }, null, 2));
+ console.log(JSON.stringify({ result: 'passed', origins: [webOrigin, `http://127.0.0.1:${api.address().port}`], sessions: sessions.size, puts, aborts, multipart, preflights: options.length, screenshots }, null, 2));
 } finally { await browser.close(); await vite.close(); api.closeAllConnections(); await new Promise(resolve => api.close(resolve)); }

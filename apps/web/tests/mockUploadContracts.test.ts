@@ -21,7 +21,7 @@ describe('mock direct uploads match real API route serialization', () => {
   it('returns exact creation/status/capability/completion shapes, absolute capabilities and opaque ETag', async () => {
     const file = new NodeFile(['demo'], 'game.zip');
     const identity = await createFileSourceIdentity(file as File);
-    const created = await checkedResponse('POST', '/api/admin/projects/:id/direct-game-upload-sessions', '/api/admin/projects/1/direct-game-upload-sessions', { originalName: file.name, totalBytes: file.size, ...identity }, 201);
+    const created = await checkedResponse('POST', '/api/admin/direct-asset-upload-sessions', '/api/admin/direct-asset-upload-sessions', { owner: { type: 'PROJECT', id: 1 }, kind: 'GAME', clientUploadId: crypto.randomUUID(), originalName: file.name, totalBytes: file.size, ...identity }, 201);
     expect(created.sourceIdentityBlockSizeBytes).toBe(1048576);
     const sessionPath = `/api/admin/direct-asset-upload-sessions/${created.sessionId}`;
     const before = await checkedResponse('GET', '/api/admin/direct-asset-upload-sessions/:sessionId', sessionPath);

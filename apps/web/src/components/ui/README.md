@@ -108,13 +108,20 @@ import { Button, FormSection, TextField } from '../../components/ui';
 | Primitive | Options and ownership |
 | --- | --- |
 | `FormSection` | `variant="panel"` (default) or `"plain"`; forwards native fieldset props, ref and disabled semantics. |
-| `DialogFrame` | Native dialog with `size="sm"` (32rem), `"md"` (34rem, default), or `"lg"` (62rem), capped by the viewport. Header/body/footer padding is 1.25rem, or 1rem at 50em and below. |
+| `DialogFrame` | Controlled Radix Dialog with `size="sm"` (32rem), `"md"` (34rem, default), or `"lg"` (62rem), capped by the viewport. Header/body/footer padding is 1.25rem, or 1rem at 50em and below. |
 | `ProgressBar` | Native progress, `max={100}` by default. Omit `value` for indeterminate progress; `value={0}` means a known zero. `size="sm" \| "md"`, `tone="info" \| "success" \| "danger"`. Provide an accessible label. |
 | `StatusBadge` | `tone="neutral" \| "info" \| "success" \| "warning" \| "danger"`, `size="sm" \| "md"`. Features own wording and status-to-tone mappings. Awards and year markers keep their own designs. |
 
-The dialog frame never calls `showModal`/`close`, handles Escape/backdrop clicks,
-locks scroll, restores focus, or unmounts children. The owning feature retains
-those policies and effects, including upload recovery and unsaved form state.
+Use `DialogTitle` and an optional `DialogDescription` inside `DialogFrame`.
+Pass `onClose` to allow dismissal. Set `busy` to block Escape and outside
+clicks while saving. Reserve `keepMounted` for editors and upload owners whose
+state must survive closing. Use `data-dialog-focus` on a focusable heading
+when a long dialog needs to start at the top. Add `data-dialog-escape="local"`
+to an input that handles Escape itself, such as an editable award name.
+
+Radix manages focus containment, Escape, outside interaction and scroll locking.
+Use `ConfirmationDialog` for a controlled decision and `useConfirmation`
+for a one-shot action. The owner supplies the text and decides when to save.
 WebGL display settings use the medium dialog frame and retain a separate save action.
 The owner preserves drafts on close and blocks dismissal while saving.
 
@@ -125,6 +132,13 @@ Form rhythm can be set at the feature root with `--form-field-gap`,
 responsive defaults. Feature CSS owns grids, placement and domain decoration;
 shared CSS owns the primitive surface. Do not restyle primitive internals through
 page ancestors when a variant or variable expresses the requirement.
+
+Use `UppyDropArea` for a drop target and `UppyFileInput` for a chooser.
+Both use the [Uppy React hooks](https://uppy.io/docs/react/). Supply Korean
+labels and keep preview or remove buttons separate from the browse action.
+The picker hands the original `File` objects to the submission or upload queue,
+then releases its selection so the same file can be picked again. Use the
+shared file menu for keyboard navigation and positioning near viewport edges.
 
 Upload widgets keep their existing `compact` prop and linear context behavior;
 `game-upload--compact` and `game-upload--linear` own their undecorated surfaces.

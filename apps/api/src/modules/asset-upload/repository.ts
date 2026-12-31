@@ -1,3 +1,4 @@
+import { reviewClaimFilter } from './review-claim.js';
 import { randomUUID } from 'node:crypto';
 import { assertMaterialCapacity, isMaterialKind, MATERIAL_MAX_BYTES } from './material-policy.js';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.js';
@@ -63,7 +64,7 @@ export function reservePartCapabilityCount(input: {
 	return count;
 }
 
-export function createAssetUploadRepository(client: PrismaClient): AssetUploadRepository {
+export function createAssetUploadRepository(client: PrismaClient, options: { buildPackageReviewEnabled?: boolean } = {}): AssetUploadRepository {
 	return {
 		async createAllocating(input) {
 			return withAssetMutationTransaction(client, async (tx) => {
@@ -232,12 +233,13 @@ export function createAssetUploadRepository(client: PrismaClient): AssetUploadRe
 		},
 		async cancel(sessionId, actorId) {
 			return client.$transaction(async (tx) => {
+				await tx.$queryRaw`SELECT id FROM asset_upload_sessions WHERE id = ${sessionId} FOR UPDATE`;
 				const session = await tx.assetUploadSession.findUnique({ where: { id: sessionId } });
 				if (!session || session.userId !== actorId) return { cancelled: false };
 				if (session.state === 'CANCELLED') return { cancelled: true };
-				if (!['ALLOCATING', 'UPLOADING'].includes(session.state)) return { cancelled: false };
+				if (!['ALLOCATING', 'UPLOADING', 'AWAITING_REVIEW'].includes(session.state)) return { cancelled: false };
 				const updated = await tx.assetUploadSession.updateMany({
-					where: { id: sessionId, userId: actorId, state: { in: ['ALLOCATING', 'UPLOADING'] } },
+					where: { id: sessionId, userId: actorId, state: { in: ['ALLOCATING', 'UPLOADING', 'AWAITING_REVIEW'] } },
 					data: { state: 'CANCELLED', uploadId: null, completionLeaseToken: null, completionLeaseUntil: null },
 				});
 				if (!updated.count) {
@@ -251,6 +253,12 @@ export function createAssetUploadRepository(client: PrismaClient): AssetUploadRe
 					});
 					return { cancelled: durable?.userId === actorId && durable.state === 'CANCELLED' };
 				}
+				if (session.state === 'AWAITING_REVIEW') {
+					await tx.buildReview.updateMany({ where: { sessionId, decision: 'PENDING' }, data: { decision: 'CANCELLED', version: { increment: 1 }, decidedAt: new Date() } });
+					if (session.resultRepresentationId) await tx.assetRepresentation.update({ where: { id: session.resultRepresentationId }, data: { state: 'DELETED', error: 'upload cancelled' } });
+					if (session.resultAssetId) await tx.asset.update({ where: { id: session.resultAssetId }, data: { status: 'DELETED' } });
+					await queueDurableDeletions(tx, [{ bucket: session.bucket, storageKey: session.objectKey, reason: 'build-review-cancelled' }]);
+				}
 				if (session.uploadId) {
 					await queueMultipartAbortTask(tx, { bucket: session.bucket, storageKey: session.objectKey, uploadId: session.uploadId, reason: 'direct-asset-upload-cancelled', uploadSessionId: session.id });
 					return { cancelled: true, abort: { bucket: session.bucket, objectKey: session.objectKey, uploadId: session.uploadId } };
@@ -259,7 +267,16 @@ export function createAssetUploadRepository(client: PrismaClient): AssetUploadRe
 			});
 		},
 		async findById(sessionId) {
-			const value = await client.assetUploadSession.findUnique({ where: { id: sessionId } });
+			const value = await client.assetUploadSession.findUnique({
+				where: { id: sessionId },
+				include: {
+					buildReviews: {
+						orderBy: { generation: 'desc' },
+						take: 1,
+						select: { id: true, generation: true, reason: true, decision: true },
+					},
+				},
+			});
 			return value ? asRecord(value) : null;
 		},
 		async findByClientUploadId(actorId, clientUploadId) {
@@ -423,8 +440,9 @@ export function createAssetUploadRepository(client: PrismaClient): AssetUploadRe
 		async claimVerifying(kind, limit, token, leaseMs) {
 			const claimed = await client.$queryRaw<Array<{ id: string }>>(Prisma.sql`
 				WITH candidates AS (
-					SELECT "id" FROM "asset_upload_sessions"
+					SELECT session."id" FROM "asset_upload_sessions" AS session
 					WHERE "state" = 'VERIFYING'::"AssetUploadSessionState"
+						${reviewClaimFilter(options.buildPackageReviewEnabled === true)}
 						AND "kind" = CAST(${kind} AS "AssetUploadKind")
 						AND ("validation_lease_until" IS NULL OR "validation_lease_until" <= clock_timestamp())
 					ORDER BY "completed_at", "created_at" LIMIT ${limit} FOR UPDATE SKIP LOCKED

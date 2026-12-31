@@ -1,5 +1,4 @@
 /* @vitest-environment jsdom */
-import './helpers/dialog';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ProjectUploadDialog } from '../components/common/ProjectUploadDialog';
@@ -21,14 +20,14 @@ it('shows file bars and a byte-weighted aggregate, retains children, and warns w
  expect((screen.getByRole('progressbar', { name: '전체 파일 업로드 진행률' }) as HTMLProgressElement).value).toBe(28);
  expect(screen.getByLabelText('파일 검증 완료').textContent).toBe('28% · 검증 완료 1 / 4');
  expect(unload()).toBe(true);
- const event = new Event('cancel', { cancelable: true });
- fireEvent(screen.getByRole('dialog'), event);
- expect(event.defaultPrevented).toBe(true);
+ const dialog = screen.getByRole('dialog');
+ expect(fireEvent.keyDown(dialog, { key: 'Escape' })).toBe(false);
+ expect(screen.getByRole('dialog')).toBe(dialog);
  const row = screen.getByText('game.zip');
  rerender(view(true, false)); expect(unload()).toBe(false);
  rerender(view(false, false)); expect(row.isConnected).toBe(true);
  expect(screen.queryByRole('dialog')).toBeNull();
- expect(document.body.style.overflow).toBe('');
+ expect(document.body.hasAttribute('data-scroll-locked')).toBe(false);
 });
 it('keeps retry and cancellation actions on the failed file row only', () => {
  const retry = vi.fn();

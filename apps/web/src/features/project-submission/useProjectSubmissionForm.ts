@@ -10,6 +10,7 @@ import {
 } from '../../contracts/schemas';
 import { adminExhibitionApi, adminProjectApi, isApiError, getApiErrorCode, getApiErrorMessage } from '../../lib/api';
 import { getProjectSubmitApi, type ProjectSubmissionMode } from '../../lib/api/project-submit';
+import type { FileUploadRowState } from '../../lib/upload/fileUploadQueue';
 import { queryKeys, useViewerKey, invalidateVisibilityQueries } from '../../lib/query';
 import { buildSubmitFormData } from '../../lib/utils';
 import {
@@ -116,6 +117,15 @@ export function useProjectSubmissionForm({ mode, files }: UseProjectSubmissionFo
 	const [createdProjectId, setCreatedProjectId] = useState<number | null>(null);
 	const [createdSubmission, setCreatedSubmission] = useState<(SubmitProjectResponse & { fileNames?: Record<string, string> }) | null>(null);
 	const [submissionItems, setSubmissionItems] = useState<ProjectSubmissionItemStatus[]>([]);
+	// File queues report transitions directly. A review can begin long after
+	// the last submission GET, while other files are still being sent.
+	const [uploadPhases, setUploadPhases] = useState<Record<string, 'review' | 'ready' | 'busy'>>({});
+	const onUploadChange = useCallback(({ id, phase }: FileUploadRowState) => {
+		const next = phase === 'review' || phase === 'ready' ? phase : 'busy';
+		setUploadPhases(previous => previous[id] === next ? previous : { ...previous, [id]: next });
+	}, []);
+	const waitingForReview = submissionItems.some(item => uploadPhases[item.id] === 'review')
+		&& submissionItems.every(item => item.state === 'READY' || uploadPhases[item.id] === 'ready' || uploadPhases[item.id] === 'review');
 	const [submissionError, setSubmissionError] = useState<unknown>(null);
 	const manifestByFingerprint = useRef(new Map<string, ProjectSubmissionManifestItem[]>());
 	const publicationPoll = useRef<AbortController | null>(null);
@@ -387,6 +397,8 @@ export function useProjectSubmissionForm({ mode, files }: UseProjectSubmissionFo
 		showGameProgress: createdProjectId !== null,
 		submitMutation,
 		submissionError,
+		onUploadChange,
+		waitingForReview,
 		submissionItems,
 		years,
 	};

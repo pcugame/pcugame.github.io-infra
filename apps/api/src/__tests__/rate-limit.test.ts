@@ -239,8 +239,10 @@ describe('rate-limit plugin', () => {
 	});
 
 	it.each([
-		['create project poster', '/api/admin/projects/12/direct-poster-upload-sessions', undefined],
-		['create exhibition poster', '/api/admin/exhibitions/12/direct-poster-upload-sessions', undefined],
+		['create session', '/api/admin/direct-asset-upload-sessions', undefined],
+		['existing project tab', '/api/admin/projects/12/direct-poster-upload-sessions', undefined],
+		['existing exhibition tab', '/api/admin/exhibitions/7/direct-image-upload-sessions', undefined],
+		['recover creation', '/api/admin/direct-asset-upload-creations/client-id', undefined],
 		['status', '/api/admin/direct-asset-upload-sessions/session-12', 'session-12'],
 		['part URL refresh', '/api/admin/direct-asset-upload-sessions/session-12/part-urls', 'session-12'],
 		['completion', '/api/admin/direct-asset-upload-sessions/session-12/complete?generation=3', 'session-12'],
@@ -253,7 +255,7 @@ describe('rate-limit plugin', () => {
 	it.each([
 		'/api/admin/exhibitions/12/poster',
 		'/api/admin/projects/12/assets',
-		'/api/admin/direct-asset-upload-sessions',
+		'/api/admin/exhibitions/12/direct-game-upload-sessions',
 		'/api/direct-asset-upload-sessions/session-12/unknown',
 	])('does not classify non-control route as direct control: %s', (path) => {
 		expect(isDirectUploadControl(path)).toBe(false);

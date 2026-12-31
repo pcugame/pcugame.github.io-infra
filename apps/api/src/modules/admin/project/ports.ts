@@ -72,7 +72,7 @@ export interface ProjectSubmissionRecord {
 		failureReason: string | null;
 		playbackState: 'NONE' | 'READY' | 'FAILED';
 		playbackError: string | null;
-		uploadSession: { id: string; generation: number } | null;
+		uploadSession: { id: string; generation: number; state?: string } | null;
 	}>;
 	publicationJob: { state: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'; lastError: string | null } | null;
 }

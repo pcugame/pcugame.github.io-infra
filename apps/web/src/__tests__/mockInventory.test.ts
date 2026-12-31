@@ -25,7 +25,7 @@ function expressionValues(expression: ts.Expression): string[] {
   if (/buildQuery|^query$/.test(text)) return [''];
   if (text === 'year') return ['2025'];
   if (text === 'action') return ['approve', 'reject', 'revoke'];
-  if (text === 'kind.toLowerCase()') return ['game', 'webgl', 'video', 'image', 'poster', 'document', 'attachment'];
+
   if (ts.isConditionalExpression(expression)) return [...expressionValues(expression.whenTrue), ...expressionValues(expression.whenFalse)];
   if (ts.isStringLiteral(expression)) return [expression.text];
   return ['1'];
@@ -34,8 +34,7 @@ function endpointValues(node: ts.StringLiteral | ts.NoSubstitutionTemplateLitera
   if (!ts.isTemplateExpression(node)) return [node.text];
   let candidates = [node.head.text];
   for (const span of node.templateSpans) candidates = candidates.flatMap(prefix => expressionValues(span.expression).map(value => `${prefix}${value}${span.literal.text}`));
-  // The actual client rejects every exhibition kind except POSTER before calling the control plane.
-  return candidates.filter(value => !/\/exhibitions\/[^/]+\/direct-(?!poster-)/.test(value));
+  return candidates;
 }
 function sourceMethod(node: ts.Node): string | undefined {
   for (let parent: ts.Node | undefined = node.parent; parent; parent = parent.parent) {

@@ -12,6 +12,7 @@ const entries = [
   'dist/server.js',
   ...['game-validation', 'webgl', 'video', 'image', 'export', 'project-publication'].map(name => `dist/${name}-worker.js`),
   'dist-release/scripts/release-migrate.js',
+  'dist-release/scripts/rehearse-build-review.js',
   'dist-release/scripts/snapshot-garage-inventory.js',
 ];
 function write(root, path, contents = '// compiled entrypoint') {
@@ -151,7 +152,8 @@ test('CLI rejects missing environment identity without needing Docker', () => {
 });
 test('workflow calls the verifier with immutable identity before manifest publication', () => {
   const workflow = readFileSync(new URL('../../../.github/workflows/deploy-api.yml', import.meta.url), 'utf8');
-  const verifyStep = workflow.slice(workflow.indexOf('      - name: Verify immutable release artifact'), workflow.indexOf('      - name: Record immutable release digest'));
+  const verifyStep = workflow.split(/^      - /m).find(step => step.startsWith('name: Verify immutable release artifact'));
+  assert.ok(verifyStep);
   assert.match(verifyStep, /RELEASE_IMAGE: .*@\$\{\{ steps\.release-image\.outputs\.digest \}\}/);
   assert.match(verifyStep, /RELEASE_SOURCE_SHA: \$\{\{ github\.sha \}\}/);
   assert.match(verifyStep, /run: node apps\/api\/scripts\/verify-release-artifact\.mjs/);

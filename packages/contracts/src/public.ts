@@ -95,6 +95,7 @@ export type ProjectAttachment = {
 
 /** Capability fields are optional so a web deployment remains compatible with an older API. */
 export type PublicUploadConfig = {
+	buildPackageReviewEnabled?: boolean;
 	materialMaxCount?: number;
 	materialMaxBytes?: number;
 };

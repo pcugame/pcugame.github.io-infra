@@ -200,6 +200,7 @@ describe.runIf(process.env["RUN_POSTGRES_INTEGRATION"] === "true")(
       });
       const config = {
         WEBGL_PLAY_ENABLED: true,
+        BUILD_PACKAGE_REVIEW_ENABLED: true,
         CORS_ALLOWED_ORIGINS: [origin],
         COOKIE_SECURE: false,
         COOKIE_SAME_SITE: "lax",
@@ -352,6 +353,20 @@ describe.runIf(process.env["RUN_POSTGRES_INTEGRATION"] === "true")(
       await db.webglDeployment.update({ where: { id: deploymentId }, data: { state: "READY", displayAnalysis: { version: 1, kind: "unknown", width: null, height: null, reason: "No fixed template" } } });
       await db.project.update({ where: { id: projectId }, data: { currentWebglDeploymentId: deploymentId } });
       expect(WebglPlayCreateDataSchema.parse((await issue()).json().data)).toMatchObject({ webglDisplayKind: "legacy", webglDisplayWidth: null, webglDisplayHeight: null });
+    });
+    it("retains the Unity probe unless the authorized deployment marks a general web game", async () => {
+      const url = `/play/projects/${projectId}`;
+      const shell = () => app.inject({ url, headers: { cookie: "sid=" + sid } });
+      const dep = await db.webglDeployment.findUniqueOrThrow({ where: { id: deploymentId } });
+      const original = dep.objectManifest as { version: number; objects: { objectKey: string }[] };
+      expect((await shell()).body).toContain('data-general-web="false"');
+      try {
+        await db.webglDeployment.update({ where: { id: deploymentId }, data: { objectManifest: { ...original, generalWeb: true } } });
+        expect((await shell()).body).toContain('data-general-web="true"');
+        expect((await app.inject({ url })).body).toContain('data-general-web="false"');
+      } finally {
+        await db.webglDeployment.update({ where: { id: deploymentId }, data: { objectManifest: original } });
+      }
     });
     it("serves the sized shell with matching CSP hashes and isolation headers", async () => {
       const response = await app.inject({ url: `/play/projects/${projectId}` });

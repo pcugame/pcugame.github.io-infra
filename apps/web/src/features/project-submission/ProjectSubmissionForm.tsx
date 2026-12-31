@@ -156,7 +156,7 @@ function SubmissionForm({ mode }: ProjectSubmissionFormProps) {
 									materialLimits={materialLimits}
 									enabled={!isSubmitting && !isUploadLocked}
 									onPendingZipChange={setPendingZipCount}
-									webglUploadHint={copy.webglUploadHint}
+									multiEngine={uploadConfigQuery.data?.buildPackageReviewEnabled} webglUploadHint={copy.webglUploadHint}
 								/>
 							</>
 					}

@@ -575,7 +575,7 @@
 .project-optional-settings .form-section { margin-top: 1rem; }
 .project-dimension-fields:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
 .project-poster-dialog { margin: auto; padding: 1rem; width: min(90vw, 42rem); max-height: 90dvh; overflow: auto; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); color: var(--color-text); }
-.project-poster-dialog::backdrop { background: rgb(0 0 0 / 65%); }
+.project-poster-overlay { background: rgb(0 0 0 / 65%); }
 .project-poster-dialog .admin-project-edit-poster__preview { width: 100%; height: 72dvh; margin-top: 0.75rem; }
 .project-edit-apply { flex-wrap: wrap; }
 .project-edit-apply__feedback { flex: 1 1 14rem; }

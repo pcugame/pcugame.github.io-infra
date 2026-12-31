@@ -19,7 +19,10 @@ import * as uploadApi from '../lib/api/game-upload';
 import { AdminProjectUploadProvider, AdminProjectAssetManager, AdminProjectUploadProgress, useAdminProjectUploadQueue } from '../features/admin/projects/AdminProjectAssetManager';
 
 // The suite supplies JSON/storage fixtures through fetch; real XHR is exercised by uploadPartProgress and the browser harness.
-vi.mock('../lib/api/upload-part-transport', () => ({ putUploadPart: (capability: { url: string; requiredHeaders: Record<string, string> }, body: Blob, signal?: AbortSignal) => fetch(capability.url, { method: 'PUT', headers: capability.requiredHeaders, body, signal }) }));
+vi.mock('../lib/api/upload-part-transport', async () => {
+	const { mockPartBatch } = await import('../lib/api/mock/part-batch');
+	return { uploadPartBatch: (...args: Parameters<typeof import('../lib/api/upload-part-transport').uploadPartBatch>) => mockPartBatch(fetch, ...args) };
+});
 
 function deferred<T>() {
 	let resolve!: (value: T) => void;
@@ -37,7 +40,7 @@ afterEach(() => {
 function network(kind: DirectAssetUploadKind, owner: DirectAssetUploadOwner = { type: 'PROJECT', id: 7 }) {
 	const sessions = new Map<string, DirectAssetUploadStatus>();
 	const identities = new Map<string, DirectAssetUploadStatus>();
-	const createRequests: { clientUploadId: string; originalName: string }[] = [];
+	const createRequests: { owner: DirectAssetUploadOwner; kind: DirectAssetUploadKind; clientUploadId: string; originalName: string }[] = [];
 	const dispatchedRecords: unknown[] = [];
 	const creates: { session: DirectAssetUploadStatus; response: ReturnType<typeof deferred<Response>> }[] = [];
 	const statuses: { id: string; response: ReturnType<typeof deferred<Response>> }[] = [];
@@ -48,7 +51,7 @@ function network(kind: DirectAssetUploadKind, owner: DirectAssetUploadOwner = { 
 	const controls = { holdStatus: false, holdCreate: true, holdComplete: false, holdDelete: false, loseDelete: false, loseCreate: false, rejectCreate: false, rejectName: '', rejectCode: 'ERROR', holdRejection: false, failStatus: false, cancelConflict: false, linked: true, wrongToken: false, failLookup: false, holdLookup: false, missCreate: false, allocating: false, hideCreation: false };
 	const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
 		const path = new URL(String(input), 'https://test.invalid').pathname;
-		if (/\/direct-\w+-upload-sessions$/.test(path) && init?.method === 'POST') {
+		if (path === '/api/admin/direct-asset-upload-sessions' && init?.method === 'POST') {
 			const body = JSON.parse(String(init.body));
 			createRequests.push(body);
 			dispatchedRecords.push(Object.keys(sessionStorage).filter(key => key.endsWith(':creation'))
@@ -86,7 +89,7 @@ function network(kind: DirectAssetUploadKind, owner: DirectAssetUploadOwner = { 
 		if (!match) throw new Error(`Unexpected network request: ${path}`);
 		const [, id, suffix] = match;
 		const session = sessions.get(id!)!;
-		if (suffix === '/part-urls') return json({ generation: 1, parts: [{ partNumber: 1, url: `https://test.invalid/api/admin/direct-asset-upload-sessions/${id}/part`, requiredHeaders: {} }] });
+		if (suffix === '/part-urls') return json({ generation: 1, expiresAt: session.expiresAt, parts: [{ partNumber: 1, url: `https://test.invalid/api/admin/direct-asset-upload-sessions/${id}/part`, requiredHeaders: {} }] });
 		if (suffix === '/part') return new Response(null, { status: 200, headers: { etag: 'part-etag' } });
 		if (suffix === '/complete') {
 			const response = deferred<Response>(); completes.push({ id: id!, response });
@@ -388,7 +391,9 @@ describe.each(['IMAGE', 'VIDEO', 'GAME'] as const)('%s job handoff through React
 		const view = mount(kind, file()); await screen.findByRole('alert');
 		await waitFor(() => expect(net.createRequests).toHaveLength(1));
 		const request = net.createRequests[0]!;
-		expect(net.dispatchedRecords[0]).toMatchObject({ request });
+		const { owner, kind: requestedKind, ...persistedRequest } = request;
+		expect({ owner, kind: requestedKind }).toEqual({ owner: { type: 'PROJECT', id: 7 }, kind });
+		expect(net.dispatchedRecords[0]).toMatchObject({ owner, kind, request: persistedRequest });
 		const key = kind === 'GAME' ? 'pcu.direct-asset-upload:7:GAME' : kind === 'IMAGE' ? 'pcu.direct-image-upload:PROJECT:7' : 'pcu.direct-video-upload:7';
 		expect(JSON.parse(sessionStorage.getItem(`${key}:creation`)!)).toMatchObject({ request: { clientUploadId: request.clientUploadId } });
 		expect(view.cancelled).not.toHaveBeenCalled();

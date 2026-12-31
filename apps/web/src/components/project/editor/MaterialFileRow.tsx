@@ -1,34 +1,28 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import type { ReactNode } from 'react';
 import { IconDots, IconFile, IconMovie, IconPhoto, IconPackage, IconWorld } from '@tabler/icons-react';
 import { StatusBadge, type StatusBadgeProps } from '../../ui';
 import type { ProjectUploadKind } from '../../../lib/upload/project-files';
 
 export type MaterialAction = { label: string; onClick: () => void; disabled?: boolean };
 function FileMenu({ name, actions }: { name: string; actions: MaterialAction[] }) {
- const [open, setOpen] = useState(false);
- const root = useRef<HTMLDivElement>(null);
- const trigger = useRef<HTMLButtonElement>(null);
- const id = useId();
- const close = (restore = true) => { setOpen(false); if (restore) trigger.current?.focus(); };
- useEffect(() => {
-  if (!open) return;
-  root.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
-  const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
-  document.addEventListener('pointerdown', outside);
-  return () => document.removeEventListener('pointerdown', outside);
- }, [open]);
- return <div className="material-file__menu" ref={root} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }} onKeyDown={event => {
-  if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
-  if (!open || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-  event.preventDefault();
-  const items = Array.from(root.current!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'));
-  const current = items.indexOf(document.activeElement as HTMLButtonElement);
-  const index = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (current + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-  items[index]?.focus();
- }}>
-  <button ref={trigger} type="button" className="btn btn--secondary btn--small material-file__more" aria-label={`${name} 더보기`} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)} onKeyDown={event => { if (!open && ['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); setOpen(true); } }}><IconDots size={20} aria-hidden="true" /></button>
-  {open && <div id={id} role="menu" aria-label={`${name} 작업`} className="material-file__menu-items">{actions.map(action => <button key={action.label} type="button" role="menuitem" disabled={action.disabled} onClick={() => { close(); action.onClick(); }}>{action.label}</button>)}</div>}
- </div>;
+ return (
+  <DropdownMenu.Root modal={false}>
+   <DropdownMenu.Trigger className="btn btn--secondary btn--small material-file__more" aria-label={`${name} 더보기`}>
+    <IconDots size={20} aria-hidden="true" />
+   </DropdownMenu.Trigger>
+   <DropdownMenu.Portal>
+    <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} loop
+     className="material-file__menu-items" aria-label={`${name} 작업`}>
+     {actions.map(action => (
+      <DropdownMenu.Item key={action.label} disabled={action.disabled} onSelect={action.onClick}>
+       {action.label}
+      </DropdownMenu.Item>
+     ))}
+    </DropdownMenu.Content>
+   </DropdownMenu.Portal>
+  </DropdownMenu.Root>
+ );
 }
 
 export function MaterialFileRow({ name, kind, size, status, error, failed, statusTone = failed ? 'danger' : 'neutral', icon, actions = [], primaryAction, children }: {

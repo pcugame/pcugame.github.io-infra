@@ -1,3 +1,4 @@
+import { BuildReviewRequired } from '../build-package/types.js';
 import {
 	WebglGenerationFencedError,
 	WebglTerminalValidationError,
@@ -49,6 +50,7 @@ export interface WebglProcessingWorkerOptions {
 export interface WebglProcessingPassResult {
 	claimed: number;
 	ready: number;
+	awaitingReview?: number;
 	rejected: number;
 	retried: number;
 }
@@ -86,7 +88,7 @@ export function createWebglProcessingWorker(deps: {
 		session: CanonicalWebglUploadSession,
 		claimToken: string,
 		outerSignal?: AbortSignal,
-	): Promise<'ready' | 'rejected' | 'retried'> {
+	): Promise<'ready' | 'rejected' | 'retried' | 'review'> {
 		const claim = createClaimHeartbeatGuard({
 			heartbeatMs: deps.options.heartbeatMs,
 			lostMessage: 'WebGL validation lease was lost',
@@ -109,6 +111,7 @@ export function createWebglProcessingWorker(deps: {
 			await deps.processor.process(session, context);
 			return 'ready';
 		} catch (error) {
+			if (error instanceof BuildReviewRequired) return 'review';
 			if (error instanceof WebglGenerationFencedError) return 'rejected';
 			if (claim.isLost() || outerSignal?.aborted) return 'retried';
 			if ((error instanceof WebglTerminalValidationError
@@ -163,6 +166,7 @@ export function createWebglProcessingWorker(deps: {
 			);
 			return {
 				claimed: sessions.length,
+				...(outcomes.includes('review') ? { awaitingReview: outcomes.filter((outcome) => outcome === 'review').length } : {}),
 				ready: outcomes.filter((outcome) => outcome === 'ready').length,
 				rejected: outcomes.filter((outcome) => outcome === 'rejected').length,
 				retried: outcomes.filter((outcome) => outcome === 'retried').length,

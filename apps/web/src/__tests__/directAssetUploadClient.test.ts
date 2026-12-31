@@ -2,14 +2,17 @@
 
 import { webcrypto } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { uploadDirectAssetFile, createDirectAssetUploadSession, getDirectAssetUploadCreation, isDirectUploadPreCreationRejection } from '../lib/api/game-upload';
+import { waitForDirectAssetReady, uploadDirectAssetFile, createDirectAssetUploadSession, getDirectAssetUploadCreation, isDirectUploadPreCreationRejection } from '../lib/api/game-upload';
 import {
 	createFileSourceIdentity,
 	SOURCE_IDENTITY_BLOCK_SIZE_BYTES,
 } from '../lib/file-identity';
 
 // Existing control-plane cases route the storage adapter through their fetch fixture.
-vi.mock('../lib/api/upload-part-transport', () => ({ putUploadPart: (capability: { url: string; requiredHeaders: Record<string, string> }, body: Blob, signal?: AbortSignal) => fetch(capability.url, { method: 'PUT', headers: capability.requiredHeaders, body, signal }) }));
+vi.mock('../lib/api/upload-part-transport', async () => {
+	const { mockPartBatch } = await import('../lib/api/mock/part-batch');
+	return { uploadPartBatch: (...args: Parameters<typeof import('../lib/api/upload-part-transport').uploadPartBatch>) => mockPartBatch(fetch, ...args) };
+});
 
 function jsonResponse(data: unknown, init: ResponseInit = {}): Response {
 	return new Response(JSON.stringify({ ok: true, data }), {
@@ -77,7 +80,7 @@ describe('direct asset upload browser client', () => {
 		const putStarted = new Promise<void>((resolve) => { markPutStarted = resolve; });
 		const fetchMock = vi.fn(async (request: string | URL | Request, init?: RequestInit) => {
 			const url = String(request);
-			if (url.endsWith('/api/admin/projects/7/direct-game-upload-sessions')) {
+			if (url.endsWith('/api/admin/direct-asset-upload-sessions')) {
 				return jsonResponse({
 					sessionId: 'session-abort-put', owner: { type: 'PROJECT', id: 7 }, generation: 1,
 					partSizeBytes: 3, totalParts: 1, expiresAt: '2026-08-22T00:00:00.000Z',
@@ -148,7 +151,7 @@ describe('direct asset upload browser client', () => {
 		const fetchMock = vi.fn(async (request: string | URL | Request, init?: RequestInit) => {
 			void init;
 			const url = String(request);
-			if (url.endsWith('/api/admin/projects/7/direct-game-upload-sessions')) {
+			if (url.endsWith('/api/admin/direct-asset-upload-sessions')) {
 				markCreateStarted();
 				return createResponse;
 			}
@@ -206,7 +209,7 @@ describe('direct asset upload browser client', () => {
 		const fetchMock = vi.fn(async (request: string | URL | Request, _init?: RequestInit) => {
 			void _init;
 			const url = String(request);
-			if (url.endsWith('/api/admin/projects/7/direct-game-upload-sessions')) {
+			if (url.endsWith('/api/admin/direct-asset-upload-sessions')) {
 				return jsonResponse({
 					sessionId: 'session-capability-race', owner: { type: 'PROJECT', id: 7 }, generation: 1,
 					partSizeBytes: 3, totalParts: 1, expiresAt: '2026-08-22T00:00:00.000Z',
@@ -284,4 +287,33 @@ describe('direct asset upload browser client', () => {
 		expect(digest).toHaveBeenCalledTimes(1);
 	});
 
+});
+
+describe('reviewed build status', () => {
+	const status = {
+		sessionId: 'build', owner: { type: 'PROJECT', id: 7 }, kind: 'WEBGL', generation: 1,
+		partSizeBytes: 1048576, totalParts: 1, expiresAt: '2026-01-01T00:00:00Z',
+		sourceIdentityAlgorithm: 'SHA256_BLOCK_MANIFEST_V1', sourceIdentity: 'c'.repeat(64),
+		originalName: 'web.zip', totalBytes: 100, parts: [],
+	};
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('waits through review and revalidation, never resolving on approval alone', async () => {
+		const seen: string[] = [];
+		const states = ['AWAITING_REVIEW', 'VERIFYING', 'READY'];
+		vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...status, state: states.shift() })));
+		const result = await waitForDirectAssetReady('build', {
+			generation: 1, intervalMs: 1, maxIntervalMs: 2, onStatus: next => seen.push(next.state),
+		});
+		expect(result.state).toBe('READY');
+		expect(seen).toEqual(['AWAITING_REVIEW', 'VERIFYING', 'READY']);
+	});
+
+	it('displays a rejection and refuses completion from another generation', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...status, state: 'REJECTED',
+			review: { id: crypto.randomUUID(), decision: 'REJECTED', reason: '파일 확인 필요' } })));
+		await expect(waitForDirectAssetReady('build', { generation: 1 })).rejects.toThrow('파일 확인 필요');
+		vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...status, state: 'READY', generation: 2 })));
+		await expect(waitForDirectAssetReady('build', { generation: 1 })).rejects.toThrow();
+	});
 });

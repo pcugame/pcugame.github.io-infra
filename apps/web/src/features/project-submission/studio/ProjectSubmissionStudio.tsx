@@ -85,7 +85,7 @@ function StudioForm({ mode }: { mode: ProjectSubmissionMode }) {
  const missing = readiness.requirements.filter(item => item.state === 'MISSING').map(item => publicationRequirementLabels[item.key]);
  const blockedReason = isUploadLocked ? '전시회 업로드가 잠겨 있습니다.' : wantsPublic && step === lastStep && missing.length && !(user?.role === 'ADMIN' && submission.exceptionReason.trim()) ? `공개하려면 다음 항목을 보완하세요: ${missing.join(', ')}` : '';
 	const disabled = isSubmitting || showGameProgress;
- usePreventWindowClose(disabled);
+ usePreventWindowClose(disabled && !submission.waitingForReview);
  const [uploadWasActive, setUploadWasActive] = useState(false);
  if (disabled !== uploadWasActive) {
   setUploadWasActive(disabled);
@@ -110,7 +110,7 @@ function StudioForm({ mode }: { mode: ProjectSubmissionMode }) {
 				</fieldset>,
 				<>
 					<p className="submission-studio__upload-recommendation">공개하려면 포스터·네이티브 게임·동영상이 필요합니다. WebGL·스크린샷·기타 자료는 선택입니다.</p>
-					<StudioFileSelection submission={submission} title={values.title || '새 작품'} files={files} limits={limits} materialLimits={materialLimits} enabled={!disabled && !isUploadLocked} retryConfig={() => void uploadConfig.refetch()} />
+					<StudioFileSelection multiEngine={uploadConfig.data?.buildPackageReviewEnabled} submission={submission} title={values.title || '새 작품'} files={files} limits={limits} materialLimits={materialLimits} enabled={!disabled && !isUploadLocked} retryConfig={() => void uploadConfig.refetch()} />
 				</>,
 				<ProjectPreviewPanel active={step === lastStep} values={values} poster={files.posterFile} images={files.imageFiles} videos={files.videoFiles} game={files.gameFile} webgl={files.webglFile} exhibitionLabel={exhibitionLabel} />
 			]}

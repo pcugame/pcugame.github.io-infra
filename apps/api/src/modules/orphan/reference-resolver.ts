@@ -186,7 +186,9 @@ export async function collectObjectReferences(
 			},
 		}),
 		client.assetUploadSession.findMany({
-			where: { state: { in: ['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING'] } },
+			// The correction tool also runs on databases predating build review.
+			// Exclude only terminal states shared by every schema, protecting new states by default.
+			where: { state: { notIn: ['READY', 'REJECTED', 'CANCELLED', 'EXPIRED'] } },
 			select: { id: true, bucket: true, objectKey: true },
 		}),
 		client.uploadIntent.findMany({

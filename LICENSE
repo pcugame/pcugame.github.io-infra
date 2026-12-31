@@ -1,0 +1,26 @@
+배재대학교 게임공학과 졸업작품 전시관 라이선스 안내
+
+서비스 소스 코드
+
+이 저장소의 자체 코드 전체에 적용되는 라이선스는 현재 명시되어 있지 않습니다.
+코드를 다른 프로젝트에 사용하거나 재배포하려면 먼저 저장소 관리자를 통해
+이용 조건을 확인해 주세요.
+
+학생 작품과 전시 자료
+
+게임, 이미지, 영상 등은 작품별 이용 안내를 따릅니다. 다른 곳에 게시하거나
+배포하려면 해당 작품의 권리자에게 확인해 주세요.
+
+외부 소프트웨어와 테스트 자료
+
+• Unreal 빌드 검사에 사용하는 CUE4Parse에는 Apache License 2.0이 적용됩니다.
+  tools/ue-inspector/.vendor/LICENSE
+  tools/ue-inspector/.vendor/NOTICE
+
+• Synbox의 Unity WebGL 기본 템플릿에서 가져온 HTML과 CSS 테스트 자료에는
+  MIT License가 적용됩니다. 이 안내는 Unity 엔진 바이너리에는 적용되지 않습니다.
+  apps/api/src/modules/webgl/fixtures/LICENSE.unity-default.txt
+  apps/api/src/modules/webgl/fixtures/README.md
+
+위 라이선스는 각각 해당 자료에만 적용됩니다. 그 밖의 외부 라이브러리는
+각 배포본에 포함된 라이선스를 확인하세요.

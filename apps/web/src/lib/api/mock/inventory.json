@@ -9,6 +9,42 @@
   "verification": "mockInventory.test.ts checks registration and source coverage; testFiles identify behavioral suites, not proof that every row has an authenticated success test. Query strings are excluded from path patterns.",
   "routes": [
     {
+      "method": "GET",
+      "path": "/api/admin/build-reviews",
+      "priority": "P1",
+      "domain": "uploads.ts",
+      "testFiles": [
+        "mockDirectProjectUpload.test.ts"
+      ],
+      "uiSources": [
+        "features/admin/build-reviews/BuildReviewPanel.tsx"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/build-reviews/:id",
+      "priority": "P1",
+      "domain": "uploads.ts",
+      "testFiles": [
+        "mockDirectProjectUpload.test.ts"
+      ],
+      "uiSources": [
+        "features/admin/build-reviews/BuildReviewPanel.tsx"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/build-reviews/:id/decision",
+      "priority": "P1",
+      "domain": "uploads.ts",
+      "testFiles": [
+        "mockDirectProjectUpload.test.ts"
+      ],
+      "uiSources": [
+        "features/admin/build-reviews/BuildReviewPanel.tsx"
+      ]
+    },
+    {
       "method": "POST",
       "path": "/api/admin/projects/:id/videos/:assetId/retry",
       "priority": "P1",
@@ -489,91 +525,7 @@
     },
     {
       "method": "POST",
-      "path": "/api/admin/projects/:projectId/direct-game-upload-sessions",
-      "priority": "P0",
-      "domain": "uploads.ts",
-      "testFiles": [
-        "mockDirectProjectUpload.test.ts"
-      ],
-      "uiSources": [
-        "lib/api/game-upload.ts"
-      ]
-    },
-    {
-      "method": "POST",
-      "path": "/api/admin/projects/:projectId/direct-webgl-upload-sessions",
-      "priority": "P0",
-      "domain": "uploads.ts",
-      "testFiles": [
-        "mockDirectProjectUpload.test.ts"
-      ],
-      "uiSources": [
-        "lib/api/game-upload.ts"
-      ]
-    },
-    {
-      "method": "POST",
-      "path": "/api/admin/projects/:projectId/direct-video-upload-sessions",
-      "priority": "P0",
-      "domain": "uploads.ts",
-      "testFiles": [
-        "mockDirectProjectUpload.test.ts"
-      ],
-      "uiSources": [
-        "lib/api/game-upload.ts"
-      ]
-    },
-    {
-      "method": "POST",
-      "path": "/api/admin/projects/:projectId/direct-image-upload-sessions",
-      "priority": "P0",
-      "domain": "uploads.ts",
-      "testFiles": [
-        "mockDirectProjectUpload.test.ts"
-      ],
-      "uiSources": [
-        "lib/api/game-upload.ts"
-      ]
-    },
-    {
-      "method": "POST",
-      "path": "/api/admin/projects/:projectId/direct-poster-upload-sessions",
-      "priority": "P0",
-      "domain": "uploads.ts",
-      "testFiles": [
-        "mockDirectProjectUpload.test.ts"
-      ],
-      "uiSources": [
-        "lib/api/game-upload.ts"
-      ]
-    },
-    {
-      "method": "POST",
-      "path": "/api/admin/projects/:projectId/direct-document-upload-sessions",
-      "priority": "P0",
-      "domain": "uploads.ts",
-      "testFiles": [
-        "mockDirectProjectUpload.test.ts"
-      ],
-      "uiSources": [
-        "lib/api/game-upload.ts"
-      ]
-    },
-    {
-      "method": "POST",
-      "path": "/api/admin/projects/:projectId/direct-attachment-upload-sessions",
-      "priority": "P0",
-      "domain": "uploads.ts",
-      "testFiles": [
-        "mockDirectProjectUpload.test.ts"
-      ],
-      "uiSources": [
-        "lib/api/game-upload.ts"
-      ]
-    },
-    {
-      "method": "POST",
-      "path": "/api/admin/exhibitions/:exhibitionId/direct-poster-upload-sessions",
+      "path": "/api/admin/direct-asset-upload-sessions",
       "priority": "P0",
       "domain": "uploads.ts",
       "testFiles": [
@@ -1380,18 +1332,6 @@
       "path": "/api/admin/exhibitions/:id/award-images/:assetId",
       "priority": "P1",
       "domain": "awards.ts",
-      "testFiles": [
-        "Awards.test.tsx"
-      ],
-      "uiSources": [
-        "lib/api/awards.ts"
-      ]
-    },
-    {
-      "method": "POST",
-      "path": "/api/admin/exhibitions/:id/direct-image-upload-sessions",
-      "priority": "P1",
-      "domain": "uploads.ts",
       "testFiles": [
         "Awards.test.tsx"
       ],

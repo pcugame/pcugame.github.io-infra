@@ -146,6 +146,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment: &api-env
+      BUILD_PACKAGE_REVIEW_ENABLED: "${BUILD_PACKAGE_REVIEW_ENABLED:-false}"
       NODE_ENV: test
       PORT: "4000"
       LOG_LEVEL: info

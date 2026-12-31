@@ -1,3 +1,4 @@
+import { BuildReviewPanel } from '../../features/admin/build-reviews/BuildReviewPanel';
 import { PLATFORM_LABELS } from '../../components/project/platforms';
 import type { ExternalLink } from '@pcu/contracts';
 import { safeExternalLinks } from '../../components/project/externalLinks';
@@ -48,7 +49,8 @@ export default function AdminChangeRequestReviewPage() {
         {asset.kind === 'IMAGE' || asset.kind === 'POSTER' ? <img src={previewUrl} referrerPolicy="origin" alt={asset.originalName} className="asset-thumb" /> : null}
         <a href={previewUrl} referrerPolicy="origin" target="_blank" rel="noopener">{asset.originalName} ({asset.kind}) 미리보기</a>
       </> : <span>{asset.originalName} ({asset.kind})</span>}</li>;
-    })}</ul></>}{request.items.length > 0 && <p>업로드 처리 상태: {request.items.map((item) => `${item.kind} ${item.state}`).join(', ')}</p>}</fieldset></section>}
+    })}</ul></>}{request.items.length > 0 && <p>업로드 처리 상태: {request.items.map((item) => `${item.kind} ${item.awaitingReview ? '검토 대기' : item.state}`).join(', ')}</p>}</fieldset></section>}
+    {request.stagingProjectId && <BuildReviewPanel projectId={request.stagingProjectId} />}
     {canReview && <section className="project-form"><fieldset className="form-section"><legend>처리</legend><button type="button" className="btn btn--primary" disabled={approve.isPending || reject.isPending} onClick={() => approve.mutate()}>{approve.isPending ? '승인 중…' : '승인 및 반영'}</button><div className="form-field" style={{ marginTop: '1rem' }}><label className="form-field__label" htmlFor="review-reason">반려 사유 *</label><textarea className="form-control" id="review-reason" rows={3} value={reviewReason} onChange={(event) => setReviewReason(event.target.value)} /></div><button type="button" className="btn btn--danger" disabled={!reviewReason.trim() || approve.isPending || reject.isPending} onClick={() => reject.mutate()}>{reject.isPending ? '반려 중…' : '반려'}</button></fieldset></section>}
     {request.state === 'FAILED' && <button type="button" className="btn btn--primary" disabled={retry.isPending} onClick={() => retry.mutate()}>{retry.isPending ? '재시도 중…' : '반영 재시도'}</button>}
     {error && <p className="error-box" role="alert">{getApiErrorMessage(error)}</p>}<p><Link to="/admin/change-requests" className="btn btn--secondary">요청함으로 돌아가기</Link></p>

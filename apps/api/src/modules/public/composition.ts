@@ -16,6 +16,7 @@ export interface PublicProductionDependencies {
 		NODE_ENV: string;
 		API_PUBLIC_URL: string;
 		WEBGL_PLAY_ENABLED?: boolean;
+		BUILD_PACKAGE_REVIEW_ENABLED?: boolean;
 		WEB_PUBLIC_URL: string;
 		PUBLIC_ASSET_ORIGIN?: string;
 		S3_BUCKET_PUBLIC: string;
@@ -47,6 +48,6 @@ export function createPublicProductionGraph(
 	return {
 		repository,
 		service,
-		controller: createPublicController({ service }),
+		controller: createPublicController({ service, buildPackageReviewEnabled: deps.config.BUILD_PACKAGE_REVIEW_ENABLED }),
 	};
 }

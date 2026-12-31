@@ -1,4 +1,4 @@
-import { ConfirmVoteDialog } from '../features/voting/ConfirmVoteDialog';
+import { ConfirmationDialog } from '../components/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import type { VotePublic, VoteRecords } from '@pcu/contracts';
@@ -199,16 +199,8 @@ function VoteScreen() {
 					<p>현재 추첨에 참여할 수 없습니다.</p>
 				)}
 				{confirm === 'receive' && (
-					<ConfirmVoteDialog titleId="receive-title" busy={busy} onClose={() => setConfirm(null)}>
-						<h2 id="receive-title">직원 앞에서 수령하시겠습니까?</h2>
-						<p>확인하면 수령 완료로 저장됩니다.</p>
-						<button className="btn btn--primary" autoFocus disabled={busy} onClick={() => void act('receive')}>
-							수령 완료
-						</button>
-						<button className="btn btn--secondary" disabled={busy} onClick={() => setConfirm(null)}>
-							취소
-						</button>
-					</ConfirmVoteDialog>
+					<ConfirmationDialog title="직원 앞에서 수령하시겠습니까?" description="확인하면 수령 완료로 저장됩니다."
+						action="수령 완료" busy={busy} onClose={() => setConfirm(null)} onConfirm={() => void act('receive')} />
 				)}
 				<p>
 					<Link className="btn btn--secondary" to={`/votes/${publicId}`}>투표 참여 확인</Link>
@@ -296,21 +288,15 @@ function VoteScreen() {
 				</footer>
 			)}
 			{confirm === 'vote' && (
-				<ConfirmVoteDialog titleId="vote-confirm-title" busy={busy} onClose={() => setConfirm(null)}>
-					<h2 id="vote-confirm-title">이 작품에 투표하시겠습니까?</h2>
+				<ConfirmationDialog title="이 작품에 투표하시겠습니까?" description="제출 후 선택을 변경할 수 없습니다."
+					action={busy ? '접수 확인 중…' : '최종 제출'} cancel="돌아가기"
+					busy={busy} onClose={() => setConfirm(null)} onConfirm={() => void act('vote')}>
 					<ul>
 						{selected.map((id) => (
 							<li key={id}>{view.candidates.find((c) => c.id === id)?.title}</li>
 						))}
 					</ul>
-					<p>제출 후 선택을 변경할 수 없습니다.</p>
-					<button className="btn btn--primary" autoFocus disabled={busy} onClick={() => void act('vote')}>
-						{busy ? '접수 확인 중…' : '최종 제출'}
-					</button>
-					<button className="btn btn--secondary" disabled={busy} onClick={() => setConfirm(null)}>
-						돌아가기
-					</button>
-				</ConfirmVoteDialog>
+				</ConfirmationDialog>
 			)}
 		</main>
 	);
