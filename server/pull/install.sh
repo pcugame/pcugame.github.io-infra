@@ -20,15 +20,23 @@ candidate="$(mktemp -d "$base/$1.XXXXXXXX")"
 git archive "$1" server/pull server/verify-github-release-boundaries.mjs server/resolve-release-image.mjs |
   tar -xf - -C "$candidate"
 cd "$candidate/server/pull"
-# check never consumes a request, even if a live deployment is waiting.
-node host.mjs check
+# Check the same symlinked entry point as systemd before replacing anything.
+# A successful exit without a lookup is not a readiness signal.
+next="$base/.next-$$"
+ln -s "$candidate" "$next"
+trap 'rm -f -- "$next"' EXIT
+report="$(/usr/bin/node "$next/server/pull/host.mjs" check)"
+[[ "$report" == 'Host key and workflow lookup verified.'* ]] || {
+  echo 'Missing pull listener readiness confirmation' >&2; exit 1;
+}
+printf '%s\n' "$report"
 systemd-analyze --user verify "$PWD/pcu-release.service" "$PWD/pcu-release.timer"
 for unit in pcu-release.service pcu-release.timer; do
   install -m 600 "$unit" "$units/.$unit.next"
   mv -T "$units/.$unit.next" "$units/$unit"
 done
-ln -s "$candidate" "$base/.next-$$"
-mv -T "$base/.next-$$" "$base/current"
+mv -T "$next" "$base/current"
+trap - EXIT
 systemctl --user daemon-reload
 systemctl --user enable --now pcu-release.timer
 systemctl --user is-active pcu-release.timer

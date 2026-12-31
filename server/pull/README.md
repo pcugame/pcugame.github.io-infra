@@ -85,8 +85,9 @@ openssl pkey -in "$config/receipt.key" -pubout
 )
 ```
 
-`install.sh`는 입력 SHA의 제어 파일을 `~/.local/share/pcu-release/` 아래에 설치하고
-`current` 링크를 교체한다. 설치된 리스너는 자동 갱신하지 않는다. `server/pull`의 프로토콜·서명·서비스나
+`install.sh`는 입력 SHA의 제어 파일을 `~/.local/share/pcu-release/` 아래에 설치한다.
+임시 링크를 통해 키와 요청 조회를 검증한 뒤 `current` 링크를 교체한다.
+설치된 리스너는 자동 갱신하지 않는다. `server/pull`의 프로토콜·서명·서비스나
 호스트 코드가 변경되면 같은 절차로 다시 설치한다. 이전 설치본은 보존한다. 호환되는 이전 리스너를 다시
 설치해도 DB와 실행 중인 앱에는 영향을 주지 않는다. 앱 버전 복구는 별도의 운영 절차를 따른다.
 
@@ -98,7 +99,9 @@ systemctl --user list-timers pcu-release.timer
 journalctl --user -u pcu-release.service -n 40 --no-pager
 ```
 
-`check`는 키 일치 여부와 요청 조회만 확인한다. `Credential present: false`이면 조회만 가능하다.
+`check`는 키 일치 여부와 요청 조회만 확인한다. `Host key and workflow lookup verified.`로 시작하는
+출력이 있어야 성공이다. 출력 없이 종료되면 리스너 경로와 설치 버전을 확인한다.
+`Credential present: false`이면 조회만 가능하다.
 타이머는 매번 설정 파일을 다시 읽는다. 토큰을 등록하거나 교체한 뒤 서비스를 재시작할 필요가 없다.
 `master`에 워크플로가 반영된 뒤 **Deploy Release → check-pull**로 양방향 확인을 한다.
 실행별 제어 파일을 가져와 SHA와 공개키를 검사하고 서명한 완료 상태를 보낸다. 서비스 중지,

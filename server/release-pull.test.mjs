@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -291,6 +291,47 @@ test('checkout refuses a moved branch or symlinks before materializing any files
 });
 
 const posix = { skip: process.platform === 'win32' && 'Git permissions and directory fsync require POSIX' };
+
+function linkInstallation(home, receipt = publicKey) {
+  const installed = join(home, 'release');
+  mkdirSync(join(installed, 'server/pull'), { recursive: true });
+  for (const path of ['pull/host.mjs', 'pull/apply.mjs', 'pull/protocol.mjs', 'pull/control.mjs',
+    'verify-github-release-boundaries.mjs', 'resolve-release-image.mjs']) {
+    copyFileSync(join('server', path), join(installed, 'server', path));
+  }
+  writeFileSync(join(installed, 'server/pull/receipt.pub'), receipt);
+  symlinkSync(installed, join(home, 'current'), 'junction');
+  return join(home, 'current/server/pull/host.mjs');
+}
+
+test('the installed current link invokes the host CLI rather than silently exiting', t => {
+  const entry = linkInstallation(temporary(t));
+  const result = spawnSync(process.execPath, [entry, 'invalid'], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Expected poll or check/);
+});
+
+test('both check and timer poll query the workflow through a symlinked installation', posix, t => {
+  const home = temporary(t);
+  const pair = generateKeyPairSync('ed25519');
+  const config = join(home, '.config/pcu-release');
+  mkdirSync(config, { recursive: true });
+  writeFileSync(join(config, 'receipt.key'), pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+  const entry = linkInstallation(home, pair.publicKey.export({ type: 'spki', format: 'pem' }));
+  const mock = join(home, 'offline.mjs');
+  writeFileSync(mock, `globalThis.fetch = async (url, options) => {
+    if (options.method || url !== 'https://api.github.com/repos/pcugame/pcugame.github.io-infra${runsPath}') throw Error('unexpected request');
+    console.log('lookup');
+    return { ok: true, json: () => ({ workflow_runs: [] }) };
+  };`);
+  for (const mode of ['check', 'poll']) {
+    const result = execFileSync(process.execPath, ['--import', mock, entry, mode],
+      { encoding: 'utf8', env: { HOME: home, PATH: process.env.PATH, DEPLOY_DIR: home } });
+    assert.equal(result.split('lookup\n').length, 2);
+    if (mode === 'check') assert.match(result, /Host key and workflow lookup verified/);
+    assert.equal(existsSync(join(home, 'pull-state')), false);
+  }
+});
 
 test('a real git checkout includes exactly the reviewed controls and leaves local files alone', posix, t => {
   const root = temporary(t);
