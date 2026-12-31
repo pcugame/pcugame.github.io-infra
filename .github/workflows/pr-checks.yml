@@ -9,50 +9,6 @@ permissions:
   contents: read
 
 jobs:
-  hosted_transport:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/diagnose/hosted-deploy-link-20261231'
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-15]
-    runs-on: ${{ matrix.runner }}
-    permissions: {}
-    timeout-minutes: 2
-    steps:
-      - name: Compare public API and deployment connections from this runner
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/diagnose/hosted-deploy-link-20261231'
-        env:
-          API_BASE: ${{ vars.VITE_API_BASE_URL }}
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import os, socket, ssl, http.client, urllib.parse
-          target = urllib.parse.urlsplit(os.environ['API_BASE'])
-          assert target.scheme == 'https' and target.hostname and target.port is None
-          def check_api():
-              conn = http.client.HTTPSConnection(target.hostname, timeout=9)
-              try:
-                  conn.request('GET','/api/health',headers={'User-Agent':'PCU deployment check'})
-                  r=conn.getresponse()
-                  print('API HTTP', r.status, flush=True)
-                  r.read(4096)
-              except OSError as e:print('API',type(e).__name__,flush=True)
-              finally:conn.close()
-          try:
-              c=http.client.HTTPSConnection("api.github.com",timeout=6)
-              c.request("HEAD","/",headers={"User-Agent":"PCU deployment check"})
-              print("Control HTTPS",c.getresponse().status,flush=True)
-              c.close()
-          except OSError as e:print("Control HTTPS",type(e).__name__,flush=True)
-          check_api()
-          try:
-              with socket.create_connection((target.hostname,5050),timeout=12) as ssh:
-                  print('SSH TCP accepted',flush=True)
-                  print('SSH greeting received',ssh.recv(4)==b'SSH-',flush=True)
-          except OSError as e:print('SSH transport',type(e).__name__,flush=True)
-          check_api()
-          PY
-
   verify:
     runs-on: ubuntu-latest
     outputs:
