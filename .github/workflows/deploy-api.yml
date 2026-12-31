@@ -79,8 +79,6 @@ jobs:
           platforms: ${{ vars.API_TARGET_PLATFORMS || 'linux/amd64' }}
           tags: |
             ghcr.io/${{ github.repository_owner }}/pcu-graduationproject-v2-api-public:latest
-          labels: |
-            org.opencontainers.image.source=https://github.com/pcugame/pcugame.github.io-infra
           build-args: |
             RELEASE_SOURCE_SHA=${{ github.sha }}
           # GHA cache layers: unchanged stages (apt-get, npm ci, sharp workaround) are
@@ -92,6 +90,8 @@ jobs:
 
       - name: Verify immutable release artifact from the merged source
         env:
+          # Verify the same anonymous read required by the production host.
+          DOCKER_CONFIG: ${{ runner.temp }}/pcu-anonymous
           RELEASE_IMAGE: ghcr.io/${{ github.repository_owner }}/pcu-graduationproject-v2-api-public@${{ steps.release-image.outputs.digest }}
           RELEASE_SOURCE_SHA: ${{ github.sha }}
         run: node apps/api/scripts/verify-release-artifact.mjs

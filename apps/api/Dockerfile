@@ -64,6 +64,7 @@ RUN npm run build --workspace=@pcu/contracts && \
 FROM node:26.12.1-bookworm-slim AS runner
 ARG RELEASE_SOURCE_SHA
 LABEL org.opencontainers.image.revision="${RELEASE_SOURCE_SHA}"
+LABEL org.opencontainers.image.source="https://github.com/pcugame/pcugame.github.io-infra"
 WORKDIR /app
 ENV NODE_ENV=production
 

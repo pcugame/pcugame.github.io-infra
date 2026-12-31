@@ -16,8 +16,10 @@
   최초 빌드 후 관리자가 **새 패키지**의 Package settings → Change visibility에서 Public을 선택한다.
   [공개 전환은 되돌릴 수 없다](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#configuring-visibility-of-packages-for-your-personal-account).
   과거 이미지가 있는 `pcu-graduationproject-v2-api`는 비공개로 유지한다.
-- GitHub API용 토큰에는 [커밋 상태 쓰기](https://docs.github.com/en/rest/commits/statuses) 권한만 준다.
-  이 토큰은 이미지 다운로드에 사용하지 않는다. Pages 쓰기 토큰은 Actions에 둔다.
+- GitHub API 조회와 [커밋 상태 쓰기](https://docs.github.com/en/rest/commits/statuses)는 이 저장소에만
+  설치한 비공개 GitHub App이 담당한다. Actions·Contents 읽기와 Commit statuses 쓰기를 사용한다.
+  [설치 토큰](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)은
+  메모리에서만 유지하고 만료 전에 갱신한다. 별도의 Pages 쓰기 토큰은 Actions에 둔다.
 - 상태 쓰기 권한만으로는 게시를 승인할 수 없다. 호스트 전용 Ed25519 개인키로 저장소, 워크플로,
   실행 번호·시도 번호, SHA, 요청 이름과 결과를 묶어 서명한다. Actions가 [공개키](receipt.pub)로 검증한다.
   이 키는 SSH나 기존 수동 이미지 전송용 GnuPG 키와 별개이다.
@@ -45,22 +47,9 @@ install -d -m 700 "$config"
 openssl pkey -in "$config/receipt.key" -pubout
 ```
 
-결과 보고용 토큰은 터미널의 숨김 입력으로 등록한다. 저장소·셸 이력·인수·런타임 환경에는 기록하지 않는다.
-교체는 실행 중인 작업이 없는 때에 한다.
-
-```bash
-(
-  set -eu
-  exec 9>/srv/graduationproject_v2/cutover-state/operator-release.lock
-  flock -n 9
-  read -rsp 'GitHub token: ' token
-  printf '\n'
-  test -n "$token" || exit 1
-  tokenfile=$(mktemp "$config/.token.XXXXXXXX")
-  printf '%s' "$token" > "$tokenfile"
-  mv -T "$tokenfile" "$config/github.token"
-)
-```
+[소유자 등록과 앱 가져오기](OWNER.md)를 먼저 완료한다. `app.json`은 `gh-deploy` 소유의 0600 파일로 두고
+앱 키, 서명 키, 암호화된 전달 파일을 저장소에 올리지 않는다. 만료된 개인 토큰으로 대체하지 않는다.
+교체할 때는 작업과 잠금 상태를 먼저 확인한다. 새 키로 조회·상태 보고를 검증한 뒤 이전 앱 키를 폐기한다.
 
 공개 파일 검사를 별도로 지정하려면 같은 디렉터리의 `smoke-url`에 공개된 HTTPS 객체 주소 한 줄을
 권한 0600으로 저장한다. 생략하면 공개 전시회 포스터를 선택한다. 서명 URL과 비공개 파일은 허용하지 않는다.
@@ -98,8 +87,8 @@ journalctl --user -u pcu-release.service -n 40 --no-pager
 
 `check`는 키 일치 여부와 요청 조회만 확인한다. `Host key and workflow lookup verified.`로 시작하는
 출력이 있어야 성공이다. 출력 없이 종료되면 리스너 경로와 설치 버전을 확인한다.
-`Credential present: false`이면 조회만 가능하다.
-타이머는 매번 설정 파일을 다시 읽는다. 토큰을 등록하거나 교체한 뒤 서비스를 재시작할 필요가 없다.
+등록한 앱 ID를 확인한다. 앱 설정이 없거나 권한과 설치 대상이 다르면 조회에 실패한다.
+타이머는 매번 설정 파일을 다시 읽는다. 키를 교체한 뒤 서비스를 재시작할 필요가 없다.
 `master`에 워크플로가 반영된 뒤 **Deploy Release → check-pull**로 양방향 확인을 한다.
 실행별 제어 파일을 가져와 SHA와 공개키를 검사하고 서명한 완료 상태를 보낸다. 서비스 중지,
 이미지 설치, DB 작업과 웹 게시는 없다. 패키지 공개 여부는 검증된 빌드의 `release-image.json`에서

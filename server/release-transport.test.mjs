@@ -5,6 +5,18 @@ import { runStage } from './pull/apply.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/release-api-cutover.yml', import.meta.url), 'utf8');
 
+test('integration seeds are mounted read-only outside the distributable runtime image', () => {
+  const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+  const runner = read('apps/api/Dockerfile').split(' AS runner')[1];
+  assert.match(runner, /COPY --from=builder \/app\/apps\/api\/prisma\/migrations /);
+  assert.doesNotMatch(runner, /COPY .*\/apps\/api\s|COPY .*\/api\/prisma\s|COPY .*seed\.ts/);
+  const initializer = read('docker-compose.integration.yml').split(/^  db-init:/m)[1].split(/^  \S/m)[0];
+  assert.match(initializer, /\.\/apps\/api\/prisma\/seed\.ts:\/app\/apps\/api\/prisma\/seed\.ts:ro/);
+  const ignored = read('.dockerignore').split(/\r?\n/);
+  for (const pattern of ['**/.env', '**/.env.*', '**/.npmrc', '**/*.pem', '**/*.key', '**/pcu-app.json.asc',
+    'apps/api/storage/', 'apps/api/backups/', 'server/', 'assets/']) assert.ok(ignored.includes(pattern), pattern);
+});
+
 test('only the publisher signs into GHCR and only the new package is pushed', () => {
   const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
   const build = read('.github/workflows/deploy-api.yml');
@@ -12,15 +24,12 @@ test('only the publisher signs into GHCR and only the new package is pushed', ()
   assert.match(build, /pcu-graduationproject-v2-api-public:latest/);
   assert.doesNotMatch(build, /pcu-graduationproject-v2-api[:@']/);
   assert.match(build, /persist-credentials: false/);
+  assert.ok(build.includes('DOCKER_CONFIG: ${{ runner.temp }}/pcu-anonymous'));
+  assert.doesNotMatch(read('server/pull/host.mjs'), /github\.token|process\.env\.(?:GH_TOKEN|GITHUB_TOKEN)/);
   for (const file of ['server/release-orchestrate.sh', 'server/pull/host.mjs', 'server/pull/apply.mjs',
     'server/deploy/preflight.sh']) {
     assert.doesNotMatch(read(file), /ghcr\.user|GHCR_(TOKEN|USERNAME)|podman login|--password-stdin/);
   }
-  const ignored = read('.dockerignore').split(/\r?\n/);
-  for (const pattern of ['**/.env', '**/.env.*', '**/.npmrc', '**/*.pem', '**/*.key', 'apps/api/storage/',
-    'apps/api/backups/', 'server/', 'assets/']) assert.ok(ignored.includes(pattern), pattern);
-  const runner = read('apps/api/Dockerfile').split(' AS runner')[1];
-  assert.doesNotMatch(runner, /COPY .*\/apps\/api\s|COPY .*\/api\/prisma\s|COPY .*seed\.ts/);
 });
 
 test('manual transfer seals only the verified image for the pinned production recipient', () => {

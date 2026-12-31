@@ -9,7 +9,8 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { apply, pullImage, runStage } from './apply.mjs';
 import { checkoutControls, confirmActive, discover, waitForPages } from './control.mjs';
-import { github, requestFor, signedStatus, verifiedPhase } from './protocol.mjs';
+import { requestFor, signedStatus, verifiedPhase } from './protocol.mjs';
+import { productionApi } from './github-app.mjs';
 
 function privateFile(path) {
   const fd = openSync(path, constants.O_NOFOLLOW | constants.O_RDONLY | constants.O_NONBLOCK);
@@ -109,22 +110,22 @@ async function main(mode) {
   process.umask(0o077);
   const deployDir = process.env.DEPLOY_DIR || '/srv/graduationproject_v2';
   const config = join(process.env.HOME, '.config/pcu-release');
-  const credential = join(config, 'github.token');
-  const token = present(credential) ? privateFile(credential) : '';
+  let credential;
+  try { credential = JSON.parse(privateFile(join(config, 'app.json'))); }
+  catch { throw new Error('Missing or invalid private GitHub App configuration (app.json)'); }
   const privateKey = createPrivateKey(privateFile(join(config, 'receipt.key')));
   const smoke = join(config, 'smoke-url');
   const probe = requestFor({ operation: 'check-pull', image: '', source: '0'.repeat(40), key: '1-1' });
   if (verifiedPhase(probe, [signedStatus(probe, 'complete', privateKey)]) !== 'complete') {
     throw new Error('Production receipt key mismatch');
   }
-  const api = github(token);
+  const api = productionApi(credential);
   const work = await discover(api);
   if (mode === 'check') {
-    console.log(`Host key and workflow lookup verified. No request executed. Credential present: ${!!token}. Waiting request: ${work?.request.key ?? 'none'}`);
+    console.log(`Host key and workflow lookup verified. GitHub App ${credential.id}. No request executed. Waiting request: ${work?.request.key ?? 'none'}`);
     return;
   }
   if (!work) return;
-  if (!token) throw new Error('Missing github.token. No operation can be accepted.');
   const { run, request } = work;
   await handle(work, {
     deployDir, smokeUrl: present(smoke) ? privateFile(smoke) : undefined,

@@ -36,9 +36,9 @@ Deploy Release는 `production` environment와 `production-object-cutover` 동시
 | `VITE_BASE_PATH`, `VITE_VISIBILITY_CONTROLS_ENABLED` variables | Web build 선택 설정. workflow 기본값은 `/`, `false` |
 | `API_TARGET_PLATFORMS` variable | API 이미지 build 대상. 기본값 `linux/amd64` |
 
-배포 계정의 `~/.config/pcu-release/`에서 `github.token`, `receipt.key`와 선택 설정 `smoke-url`을 관리한다. GitHub의 기존 SSH 및 GHCR 배포용 secrets는 새 워크플로에서 참조하지 않는다. 전환과 비상 경로 확인 후 다른 사용처가 없는 기존 전용 키와 토큰을 폐기한다.
+배포 계정의 `~/.config/pcu-release/`에서 `app.json`, `receipt.key`와 선택 설정 `smoke-url`을 관리한다. GitHub의 기존 SSH 및 GHCR 배포용 secrets는 새 워크플로에서 참조하지 않는다. 전환과 비상 경로 확인 후 다른 사용처가 없는 기존 전용 키와 토큰을 폐기한다.
 
-이미지 build는 `GITHUB_TOKEN`으로 GHCR에 게시한다. Pages 검사는 대상 저장소 `pcugame/pcugame.github.io`의 활성 상태, default branch `master`, 토큰의 쓰기 권한을 확인한다. 특정 계정이나 관리자 권한을 요구하는 검사는 없다.
+서버는 [저장소 전용 GitHub App](../../server/pull/OWNER.md)으로 승인된 실행을 조회하고 서명한 결과를 보고한다. 이미지 build는 `GITHUB_TOKEN`으로 GHCR에 게시하고 빈 Docker 설정으로 익명 다운로드를 검증한다. Pages 검사는 대상 저장소 `pcugame/pcugame.github.io`의 활성 상태, default branch `master`, 토큰의 쓰기 권한을 확인한다. 특정 계정이나 관리자 권한을 요구하는 검사는 없다.
 
 ## 일반 release 실행
 

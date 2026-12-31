@@ -290,7 +290,7 @@ const posix = { skip: process.platform === 'win32' && 'Git permissions and direc
 function linkInstallation(home, receipt = publicKey) {
   const installed = join(home, 'release');
   mkdirSync(join(installed, 'server/pull'), { recursive: true });
-  for (const path of ['pull/host.mjs', 'pull/apply.mjs', 'pull/protocol.mjs', 'pull/control.mjs',
+  for (const path of ['pull/host.mjs', 'pull/apply.mjs', 'pull/protocol.mjs', 'pull/control.mjs', 'pull/github-app.mjs',
     'verify-github-release-boundaries.mjs', 'resolve-release-image.mjs']) {
     copyFileSync(join('server', path), join(installed, 'server', path));
   }
@@ -313,17 +313,35 @@ test('both check and timer poll query the workflow through a symlinked installat
   mkdirSync(config, { recursive: true });
   writeFileSync(join(config, 'receipt.key'), pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
   const entry = linkInstallation(home, pair.publicKey.export({ type: 'spki', format: 'pem' }));
+  const env = { HOME: home, PATH: process.env.PATH, DEPLOY_DIR: home };
+  // Even a leftover credential must not make a personal token a fallback.
+  writeFileSync(join(config, 'github.token'), 'legacy', { mode: 0o600 });
+  const missing = spawnSync(process.execPath, [entry, 'check'], { encoding: 'utf8', env });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /app.json/);
+  const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' });
+  writeFileSync(join(config, 'app.json'), JSON.stringify({ id: 99, pem: pem.toString() }), { mode: 0o600 });
   const mock = join(home, 'offline.mjs');
   writeFileSync(mock, `globalThis.fetch = async (url, options) => {
-    if (options.method || url !== 'https://api.github.com/repos/pcugame/pcugame.github.io-infra${runsPath}') throw Error('unexpected request');
+    const permissions = { actions: 'read', contents: 'read', statuses: 'write' };
+    const ok = data => ({ ok: true, json: () => data });
+    if (url === 'https://api.github.com/repos/pcugame/pcugame.github.io-infra/installation') {
+      return ok({ id: 731, app_id: 99, account: { login: 'pcugame' }, repository_selection: 'selected', permissions });
+    }
+    if (url === 'https://api.github.com/app/installations/731/access_tokens') {
+      return ok({ token: 'app-installation', expires_at: new Date(Date.now() + 3600000).toISOString(),
+        repositories: [{ full_name: 'pcugame/pcugame.github.io-infra' }], permissions });
+    }
+    if (options.method || options.headers.Authorization !== 'Bearer app-installation'
+        || url !== 'https://api.github.com/repos/pcugame/pcugame.github.io-infra${runsPath}') throw Error('unexpected request');
     console.log('lookup');
     return { ok: true, json: () => ({ workflow_runs: [] }) };
   };`);
   for (const mode of ['check', 'poll']) {
     const result = execFileSync(process.execPath, ['--import', mock, entry, mode],
-      { encoding: 'utf8', env: { HOME: home, PATH: process.env.PATH, DEPLOY_DIR: home } });
+      { encoding: 'utf8', env });
     assert.equal(result.split('lookup\n').length, 2);
-    if (mode === 'check') assert.match(result, /Host key and workflow lookup verified/);
+    if (mode === 'check') assert.match(result, /Host key and workflow lookup verified. GitHub App 99/);
     assert.equal(existsSync(join(home, 'pull-state')), false);
   }
 });

@@ -9,6 +9,7 @@
 **/*.log
 **/*.pem
 **/*.key
+**/pcu-app.json.asc
 **/*.p12
 **/*.pfx
 **/*.dump
