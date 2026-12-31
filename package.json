@@ -31,9 +31,9 @@
       "effect": "3.22.1"
     },
     "browserslist": "4.28.7",
-    "js-yaml": "4.3.2",
+    "js-yaml": "4.3.3",
     "prisma@7.9.1": {
-      "mysql2": "3.22.0"
+      "mysql2": "3.27.0"
     },
     "pdfjs-dist": "6.2.108"
   }

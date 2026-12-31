@@ -23,8 +23,8 @@ describe('object reference lifecycle ownership', () => {
 			objectKey: `uploads/${state.toLowerCase()}/source.zip`,
 		}));
 		const findMany = vi.fn(async (query: {
-			where: { state: { in: string[] } };
-		}) => rows.filter((row) => query.where.state.in.includes(row.state)));
+			where: { state: { notIn: string[] } };
+		}) => rows.filter((row) => !query.where.state.notIn.includes(row.state)));
 		const inventory = await collectObjectReferences({
 			asset: emptyDelegate(),
 			project: emptyDelegate(),
@@ -33,7 +33,7 @@ describe('object reference lifecycle ownership', () => {
 		} as never, buckets, logger);
 
 		expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
-			where: { state: { in: ['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING', 'AWAITING_REVIEW'] } },
+			where: { state: { notIn: ['READY', 'REJECTED', 'CANCELLED', 'EXPIRED'] } },
 		}));
 		expect(inventory.references.map(({ source }) => source)).toEqual([
 			'upload-session:allocating:active',
