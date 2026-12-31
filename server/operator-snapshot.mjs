@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Run from the operator's computer when the hosted runner cannot reach SSH.
+// Optional management connection when the pull listener is unavailable.
 // Use the already installed snapshot control only if it matches GitHub master.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -30,6 +30,7 @@ export DEPLOY_DIR=/srv/graduationproject_v2
 cd "$DEPLOY_DIR"
 exec 9>cutover-state/operator-release.lock
 flock -n 9 || { echo 'Another operator task holds the release lock' >&2; exit 1; }
+test ! -e pull-state/active && test ! -L pull-state/active || { echo 'Inspect unresolved pull receipt first' >&2; exit 1; }
 test ! -e cutover-state/mutation-drained || { echo 'Production is in maintenance' >&2; exit 1; }
 echo '${digest}  release-db-snapshot.sh' | sha256sum --check -
 bash ./release-db-snapshot.sh ${sha} </dev/null

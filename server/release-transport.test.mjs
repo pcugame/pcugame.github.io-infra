@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { runStage } from './pull/apply.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/release-api-cutover.yml', import.meta.url), 'utf8');
-const steps = workflow.split(/^      - /m).slice(1);
 
 test('manual transfer seals only the verified image for the pinned production recipient', () => {
   const transfer = workflow.replaceAll('\r\n', '\n').split('\n  prepare_transfer:\n')[1].split(/\n  [a-z_]+:\n/)[0];
@@ -23,30 +23,43 @@ test('manual transfer seals only the verified image for the pinned production re
   assert.doesNotMatch(key, /PRIVATE KEY/);
 });
 
-test('every release SSH/SCP action allows bounded connection establishment, including recovery', () => {
-  const remote = steps.filter(step => /uses: appleboy\/(?:ssh|scp)-action@/.test(step));
-  assert.equal(remote.length, 13);
-  for (const step of remote) {
-    assert.match(step, /^          timeout: 120s$/m, step.split('\n')[0]);
-    assert.doesNotMatch(step, /retry|continue-on-error:/i);
-  }
+test('hosted production jobs neither connect to the host nor expose operator credentials', () => {
+  assert.doesNotMatch(workflow, /appleboy|tailscale|self-hosted|\b(?:ssh|scp|rsync)\b|DEPLOY_(?:HOST|PORT|USER|SSH_KEY|COMPOSE_PATH)|GHCR_(?:USERNAME|TOKEN)|secrets: inherit/i);
+  assert.doesNotMatch(workflow, /(?:statuses|contents): write/);
+  assert.match(workflow, /statuses: read/);
+  const cutover = workflow.split('  cutover:')[1].split('  prepare_transfer:')[0];
+  assert.match(cutover, /environment: production/);
+  assert.match(cutover, /inputs.operation == 'check-pull'/);
+  assert.doesNotMatch(cutover, /prepare-transfer/);
+  assert.match(cutover, /name: \$\{\{ steps.request.outputs.name \}\}\s+path: \$\{\{ runner.temp \}\}\/production-request.json/);
+  assert.doesNotMatch(cutover, /continue-on-error|retry|pull_request_target/);
+  const service = readFileSync(new URL('pull/pcu-release.service', import.meta.url), 'utf8');
+  assert.match(service, /flock -n -E 0 cutover-state\/operator-release.lock .*host.mjs poll/);
+  assert.match(service, /^Restart=no$/m);
+  assert.match(service, /^KillMode=control-group$/m);
+  assert.doesNotMatch(service, /EnvironmentFile|token|\.env|sudo/);
 });
 
-test('connection timeout does not replace release command limits or retry stateful stages', () => {
-  const find = name => {
-    const matches = steps.filter(step => step.startsWith(`name: ${name}\n`));
-    assert.equal(matches.length, 1, name);
-    return matches[0];
-  };
-  for (const name of ['Preflight verified release', 'Back up and drain production', 'Apply release migrations',
-    'Activate API and workers', 'Verify complete runtime health', 'Run final release smoke and record evidence',
-    'Run forward fix']) {
-    assert.match(find(name), /^          command_timeout: 60m$/m);
+test('local stages run once with bounded lifetimes, a fixed control directory and no inherited secrets', () => {
+  const request = { source: 'c'.repeat(40), key: '123-1', image: 'test' };
+  const settings = { request, directory: '/reviewed', deployDir: '/host', smokeUrl: 'https://public.example/asset' };
+  for (const stage of ['preflight', 'backup', 'migrate', 'activate', 'health', 'smoke',
+    'forward-fix', 'enable-build-review', 'assert-pre-migration', 'recover']) {
+    const limit = ['assert-pre-migration', 'recover'].includes(stage) ? '10m' : stage === 'enable-build-review' ? '30m' : '60m';
+    let calls = 0;
+    assert.throws(() => runStage(stage, settings, (cmd, args, { env }) => {
+      calls++;
+      assert.equal(cmd, 'timeout');
+      assert.deepEqual(args.map(arg => arg.replaceAll('\\', '/')), ['--kill-after=30s', limit, 'bash', '/reviewed/release-orchestrate.sh', stage]);
+      assert.equal(env.RELEASE_CONTROL_DIR, '/reviewed');
+      assert.equal(env.DEPLOY_DIR, '/host');
+      assert.equal(env.PULL_API_IMAGE, 'false');
+      assert.equal(env.WEB_RECOVERY_VERIFIED, stage === 'recover' ? 'true' : undefined);
+      assert.equal(env.SMOKE_PUBLIC_OBJECT_URL, ['forward-fix', 'preflight'].includes(stage) ? settings.smokeUrl : undefined);
+      for (const name of ['GH_TOKEN', 'GHCR_TOKEN', 'PAGES_DEPLOY_TOKEN', 'GITHUB_TOKEN', 'BASH_ENV']) assert.equal(env[name], undefined);
+      throw new Error('fixture stage failed');
+    }), /fixture stage failed/);
+    assert.equal(calls, 1);
   }
-  assert.match(find('Enable build review on the verified running release'), /^          command_timeout: 30m$/m);
-  assert.match(find('Snapshot DB and verify isolated restore'), /^          command_timeout: 20m$/m);
-  for (const name of ['Check persisted pre-migration recovery boundary', 'Recover original runtime only before migration attempt']) {
-    assert.match(find(name), /^          command_timeout: 10m$/m);
-  }
-  assert.match(find('Apply release migrations'), /script: bash "\$\{DEPLOY_DIR\}\/release-orchestrate.sh" migrate/);
+  assert.throws(() => runStage('down', settings, () => assert.fail()), /Unknown host stage/);
 });

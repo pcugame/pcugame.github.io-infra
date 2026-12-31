@@ -8,7 +8,7 @@ on:
         required: true
         type: choice
         default: release
-        options: [release, snapshot, forward-fix, enable-build-review, prepare-transfer]
+        options: [release, snapshot, forward-fix, enable-build-review, prepare-transfer, check-pull]
       final_api_image:
         description: 'Immutable @sha256 API/worker image (required for forward fix)'
         required: false
@@ -25,10 +25,7 @@ concurrency:
 permissions:
   actions: read
   contents: read
-  packages: write
 
-# Remote actions allow 120s for SSH connection establishment; stateful commands
-# are never automatically retried. Their existing command timeouts remain separate.
 jobs:
   authorize:
     runs-on: ubuntu-latest
@@ -44,6 +41,8 @@ jobs:
           [ "${GITHUB_REF}" = refs/heads/master ]
 
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Verify production control repository and default branch
         env:
@@ -56,48 +55,6 @@ jobs:
           FINAL_IMAGE: ${{ inputs.final_api_image }}
           FORWARD_FIX_ACKNOWLEDGEMENT: ${{ inputs.forward_fix_acknowledgement }}
         run: bash server/release-inputs.sh
-
-  snapshot:
-    if: ${{ inputs.operation == 'snapshot' }}
-    needs: authorize
-    runs-on: ubuntu-latest
-    environment: production
-    steps:
-      - uses: actions/checkout@v4
-      - name: Verify snapshot control branch
-        env:
-          GITHUB_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: node server/verify-release-source.mjs
-      - name: Copy reviewed snapshot control
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          timeout: 120s
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          source: server/release-db-snapshot.sh
-          target: ${{ secrets.DEPLOY_COMPOSE_PATH || '/srv/graduationproject_v2' }}
-          strip_components: 1
-          overwrite: true
-      - name: Snapshot DB and verify isolated restore
-        uses: appleboy/ssh-action@v1.0.3
-        env:
-          DEPLOY_DIR: ${{ secrets.DEPLOY_COMPOSE_PATH || '/srv/graduationproject_v2' }}
-          RELEASE_SOURCE_SHA: ${{ github.sha }}
-        with:
-          timeout: 120s
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          envs: DEPLOY_DIR,RELEASE_SOURCE_SHA
-          script_stop: true
-          command_timeout: 20m
-          script: |
-            set -euo pipefail
-            export PATH="$PATH:/usr/local/bin:/usr/bin"
-            bash "${DEPLOY_DIR}/release-db-snapshot.sh" "${RELEASE_SOURCE_SHA}"
 
   resolve_image:
     if: ${{ inputs.operation == 'release' || inputs.operation == 'prepare-transfer' }}
@@ -115,14 +72,27 @@ jobs:
   build_image:
     if: ${{ (inputs.operation == 'release' || inputs.operation == 'prepare-transfer') && needs.resolve_image.outputs.image == '' }}
     needs: [authorize, resolve_image]
+    permissions:
+      actions: read
+      contents: read
+      packages: write
     uses: ./.github/workflows/deploy-api.yml
-    secrets: inherit
 
   cutover:
-    if: ${{ always() && needs.authorize.result == 'success' && (inputs.operation == 'forward-fix' || (inputs.operation == 'release' && needs.resolve_image.result == 'success' && (needs.resolve_image.outputs.image != '' || needs.build_image.result == 'success'))) }}
+    if: >-
+      ${{ !cancelled() && needs.authorize.result == 'success' &&
+      (inputs.operation == 'snapshot' || inputs.operation == 'enable-build-review' ||
+       inputs.operation == 'check-pull' || inputs.operation == 'forward-fix' ||
+       (inputs.operation == 'release' && needs.resolve_image.result == 'success' &&
+        (needs.resolve_image.outputs.image != '' || needs.build_image.result == 'success'))) }}
     needs: [authorize, resolve_image, build_image]
     runs-on: ubuntu-latest
     environment: production
+    timeout-minutes: 350
+    permissions:
+      actions: read
+      contents: read
+      statuses: read
     steps:
       - name: Fail closed outside the production control default branch
         env:
@@ -133,6 +103,8 @@ jobs:
           [ "${GITHUB_REF}" = refs/heads/master ]
 
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Re-verify production control repository and default branch
         env:
@@ -144,19 +116,6 @@ jobs:
         env:
           PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
         run: node server/verify-github-release-boundaries.mjs pages
-
-      - name: Copy release controls to server
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          timeout: 120s
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          source: server/deploy.sh,server/deploy,server/quadlet,server/smoke-data-plane.mjs,server/release-db-snapshot.sh,server/release-recovery.mjs,server/release-smoke-target.mjs,server/ip-ban-audit.sh,server/release-orchestrate.sh
-          target: ${{ secrets.DEPLOY_COMPOSE_PATH || '/srv/graduationproject_v2' }}
-          strip_components: 1
-          overwrite: true
 
       - name: Set up Node for final web
         if: ${{ inputs.operation == 'release' }}
@@ -212,125 +171,37 @@ jobs:
           RELEASE_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
         run: node server/pages-release-recovery.mjs capture "$RECOVERY_DIR" "$GITHUB_SHA" "$RELEASE_RUN_KEY"
 
-      - name: Preflight verified release
-        if: ${{ inputs.operation == 'release' }}
-        uses: appleboy/ssh-action@v1.0.3
+      # This metadata is public. The host reads the name from this exact
+      # run/attempt and checks out controls from the verified master SHA.
+      - name: Prepare production request
+        id: request
         env:
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          DEPLOY_DIR: ${{ secrets.DEPLOY_COMPOSE_PATH || '/srv/graduationproject_v2' }}
-          RELEASE_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+          RELEASE_OPERATION: ${{ inputs.operation }}
           FINAL_IMAGE: ${{ needs.resolve_image.outputs.image || needs.build_image.outputs.image || needs.authorize.outputs.final_image }}
-          RELEASE_SOURCE_SHA: ${{ github.sha }}
-          SMOKE_PUBLIC_OBJECT_URL: ${{ secrets.SMOKE_PUBLIC_OBJECT_URL }}
-        with:
-          timeout: 120s
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          script_stop: true
-          envs: GHCR_USERNAME,GHCR_TOKEN,DEPLOY_DIR,FINAL_IMAGE,RELEASE_SOURCE_SHA,RELEASE_RUN_KEY,SMOKE_PUBLIC_OBJECT_URL
-          command_timeout: 60m
-          script: bash "${DEPLOY_DIR}/release-orchestrate.sh" preflight
+        run: node server/pull/actions.mjs request
 
-      - name: Back up and drain production
-        if: ${{ inputs.operation == 'release' }}
-        uses: appleboy/ssh-action@v1.0.3
-        env:
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          DEPLOY_DIR: ${{ secrets.DEPLOY_COMPOSE_PATH || '/srv/graduationproject_v2' }}
-          RELEASE_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
-          FINAL_IMAGE: ${{ needs.resolve_image.outputs.image || needs.build_image.outputs.image || needs.authorize.outputs.final_image }}
-          RELEASE_SOURCE_SHA: ${{ github.sha }}
-          SMOKE_PUBLIC_OBJECT_URL: ${{ secrets.SMOKE_PUBLIC_OBJECT_URL }}
+      - name: Publish production request
+        uses: actions/upload-artifact@v4
         with:
-          timeout: 120s
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          script_stop: true
-          envs: GHCR_USERNAME,GHCR_TOKEN,DEPLOY_DIR,FINAL_IMAGE,RELEASE_SOURCE_SHA,RELEASE_RUN_KEY,SMOKE_PUBLIC_OBJECT_URL
-          command_timeout: 60m
-          script: bash "${DEPLOY_DIR}/release-orchestrate.sh" backup
+          name: ${{ steps.request.outputs.name }}
+          path: ${{ runner.temp }}/production-request.json
+          if-no-files-found: error
+          retention-days: 1
 
-      - name: Apply release migrations
-        id: migrate
-        if: ${{ inputs.operation == 'release' }}
-        uses: appleboy/ssh-action@v1.0.3
+      - name: Wait for production host
+        id: host
         env:
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          DEPLOY_DIR: ${{ secrets.DEPLOY_COMPOSE_PATH || '/srv/graduationproject_v2' }}
-          RELEASE_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
-          FINAL_IMAGE: ${{ needs.resolve_image.outputs.image || needs.build_image.outputs.image || needs.authorize.outputs.final_image }}
-          RELEASE_SOURCE_SHA: ${{ github.sha }}
-          SMOKE_PUBLIC_OBJECT_URL: ${{ secrets.SMOKE_PUBLIC_OBJECT_URL }}
-        with:
-          timeout: 120s
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          script_stop: true
-          envs: GHCR_USERNAME,GHCR_TOKEN,DEPLOY_DIR,FINAL_IMAGE,RELEASE_SOURCE_SHA,RELEASE_RUN_KEY,SMOKE_PUBLIC_OBJECT_URL
-          command_timeout: 60m
-          script: bash "${DEPLOY_DIR}/release-orchestrate.sh" migrate
-
-      - name: Activate API and workers
-        if: ${{ inputs.operation == 'release' }}
-        uses: appleboy/ssh-action@v1.0.3
-        env:
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          DEPLOY_DIR: ${{ secrets.DEPLOY_COMPOSE_PATH || '/srv/graduationproject_v2' }}
-          RELEASE_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
-          FINAL_IMAGE: ${{ needs.resolve_image.outputs.image || needs.build_image.outputs.image || needs.authorize.outputs.final_image }}
-          RELEASE_SOURCE_SHA: ${{ github.sha }}
-          SMOKE_PUBLIC_OBJECT_URL: ${{ secrets.SMOKE_PUBLIC_OBJECT_URL }}
-        with:
-          timeout: 120s
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          script_stop: true
-          envs: GHCR_USERNAME,GHCR_TOKEN,DEPLOY_DIR,FINAL_IMAGE,RELEASE_SOURCE_SHA,RELEASE_RUN_KEY,SMOKE_PUBLIC_OBJECT_URL
-          command_timeout: 60m
-          script: bash "${DEPLOY_DIR}/release-orchestrate.sh" activate
-
-      - name: Verify complete runtime health
-        if: ${{ inputs.operation == 'release' }}
-        uses: appleboy/ssh-action@v1.0.3
-        env:
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          DEPLOY_DIR: ${{ secrets.DEPLOY_COMPOSE_PATH || '/srv/graduationproject_v2' }}
-          RELEASE_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
-          FINAL_IMAGE: ${{ needs.resolve_image.outputs.image || needs.build_image.outputs.image || needs.authorize.outputs.final_image }}
-          RELEASE_SOURCE_SHA: ${{ github.sha }}
-          SMOKE_PUBLIC_OBJECT_URL: ${{ secrets.SMOKE_PUBLIC_OBJECT_URL }}
-        with:
-          timeout: 120s
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          script_stop: true
-          envs: GHCR_USERNAME,GHCR_TOKEN,DEPLOY_DIR,FINAL_IMAGE,RELEASE_SOURCE_SHA,RELEASE_RUN_KEY,SMOKE_PUBLIC_OBJECT_URL
-          command_timeout: 60m
-          script: bash "${DEPLOY_DIR}/release-orchestrate.sh" health
+          GH_TOKEN: ${{ github.token }}
+        run: node server/pull/actions.mjs start
 
       - name: Verify external Pages repository write access
-        if: ${{ inputs.operation == 'release' }}
+        if: ${{ inputs.operation == 'release' && steps.host.outputs.result == 'healthy' }}
         env:
           PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
         run: node server/verify-github-release-boundaries.mjs pages
 
       - name: Publish exact release web after runtime health
-        if: ${{ inputs.operation == 'release' }}
+        if: ${{ inputs.operation == 'release' && steps.host.outputs.result == 'healthy' }}
         uses: peaceiris/actions-gh-pages@v4
         with:
           personal_token: ${{ secrets.PAGES_DEPLOY_TOKEN }}
@@ -341,123 +212,25 @@ jobs:
           user_name: bipolarrr
           user_email: challengedbipolar@gmail.com
 
-      - name: Run final release smoke and record evidence
-        if: ${{ inputs.operation == 'release' }}
-        uses: appleboy/ssh-action@v1.0.3
+      - name: Wait for final release smoke
+        if: ${{ inputs.operation == 'release' && steps.host.outputs.result == 'healthy' }}
         env:
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          DEPLOY_DIR: ${{ secrets.DEPLOY_COMPOSE_PATH || '/srv/graduationproject_v2' }}
-          RELEASE_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
-          FINAL_IMAGE: ${{ needs.resolve_image.outputs.image || needs.build_image.outputs.image || needs.authorize.outputs.final_image }}
-          RELEASE_SOURCE_SHA: ${{ github.sha }}
-          SMOKE_PUBLIC_OBJECT_URL: ${{ secrets.SMOKE_PUBLIC_OBJECT_URL }}
-        with:
-          timeout: 120s
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          script_stop: true
-          envs: GHCR_USERNAME,GHCR_TOKEN,DEPLOY_DIR,FINAL_IMAGE,RELEASE_SOURCE_SHA,RELEASE_RUN_KEY,SMOKE_PUBLIC_OBJECT_URL
-          command_timeout: 60m
-          script: bash "${DEPLOY_DIR}/release-orchestrate.sh" smoke
-
-      - name: Run forward fix
-        if: ${{ inputs.operation == 'forward-fix' }}
-        uses: appleboy/ssh-action@v1.0.3
-        env:
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          DEPLOY_DIR: ${{ secrets.DEPLOY_COMPOSE_PATH || '/srv/graduationproject_v2' }}
-          RELEASE_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
-          FINAL_IMAGE: ${{ needs.resolve_image.outputs.image || needs.build_image.outputs.image || needs.authorize.outputs.final_image }}
-          RELEASE_SOURCE_SHA: ${{ github.sha }}
-          SMOKE_PUBLIC_OBJECT_URL: ${{ secrets.SMOKE_PUBLIC_OBJECT_URL }}
-        with:
-          timeout: 120s
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          script_stop: true
-          envs: GHCR_USERNAME,GHCR_TOKEN,DEPLOY_DIR,FINAL_IMAGE,RELEASE_SOURCE_SHA,RELEASE_RUN_KEY,SMOKE_PUBLIC_OBJECT_URL
-          command_timeout: 60m
-          script: bash "${DEPLOY_DIR}/release-orchestrate.sh" forward-fix
-
-      - name: Check persisted pre-migration recovery boundary
-        id: recovery-boundary
-        if: ${{ failure() && steps.capture-pages.outcome == 'success' }}
-        uses: appleboy/ssh-action@v1.0.3
-        env:
-          DEPLOY_DIR: ${{ secrets.DEPLOY_COMPOSE_PATH || '/srv/graduationproject_v2' }}
-          RELEASE_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
-        with:
-          timeout: 120s
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          envs: DEPLOY_DIR,RELEASE_RUN_KEY
-          script_stop: true
-          command_timeout: 10m
-          script: bash "${DEPLOY_DIR}/release-orchestrate.sh" assert-pre-migration
+          GH_TOKEN: ${{ github.token }}
+        run: node server/pull/actions.mjs smoke
 
       - name: Restore Pages before pre-migration recovery
-        id: restore-pages
-        if: ${{ failure() && steps.recovery-boundary.outcome == 'success' }}
+        if: ${{ inputs.operation == 'release' && steps.host.outputs.result == 'recoverable' }}
         env:
           PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
           RECOVERY_DIR: ${{ runner.temp }}/pages-release-recovery
           RELEASE_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
         run: node server/pages-release-recovery.mjs restore "$RECOVERY_DIR" "$GITHUB_SHA" "$RELEASE_RUN_KEY"
 
-      - name: Recover original runtime only before migration attempt
-        if: ${{ failure() && steps.restore-pages.outcome == 'success' }}
-        uses: appleboy/ssh-action@v1.0.3
+      - name: Wait for recovery report
+        if: ${{ inputs.operation == 'release' && steps.host.outputs.result == 'recoverable' }}
         env:
-          DEPLOY_DIR: ${{ secrets.DEPLOY_COMPOSE_PATH || '/srv/graduationproject_v2' }}
-          RELEASE_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
-          WEB_RECOVERY_VERIFIED: 'true'
-        with:
-          timeout: 120s
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          envs: DEPLOY_DIR,RELEASE_RUN_KEY,WEB_RECOVERY_VERIFIED
-          script_stop: true
-          command_timeout: 10m
-          script: bash "${DEPLOY_DIR}/release-orchestrate.sh" recover
-
-  enable_review:
-    if: ${{ inputs.operation == 'enable-build-review' }}
-    needs: authorize
-    runs-on: ubuntu-latest
-    environment: production
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - name: Verify source for the separate review activation
-        env:
-          GITHUB_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: node server/verify-release-source.mjs
-      - name: Enable build review on the verified running release
-        uses: appleboy/ssh-action@v1.0.3
-        env:
-          DEPLOY_DIR: ${{ secrets.DEPLOY_COMPOSE_PATH || '/srv/graduationproject_v2' }}
-          RELEASE_SOURCE_SHA: ${{ github.sha }}
-        with:
-          timeout: 120s
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          script_stop: true
-          command_timeout: 30m
-          envs: DEPLOY_DIR,RELEASE_SOURCE_SHA
-          script: bash "${DEPLOY_DIR}/release-orchestrate.sh" enable-build-review
+          GH_TOKEN: ${{ github.token }}
+        run: node server/pull/actions.mjs recovery
 
   prepare_transfer:
     if: ${{ !cancelled() && inputs.operation == 'prepare-transfer' && needs.authorize.result == 'success' && needs.resolve_image.result == 'success' && (needs.resolve_image.outputs.image != '' || needs.build_image.result == 'success') }}

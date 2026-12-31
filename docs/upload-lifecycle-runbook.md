@@ -4,8 +4,11 @@ The API and worker image never runs `prisma migrate deploy` as a startup side
 effect. Pushes build and publish an OCI-revision-labeled image, and the build
 summary exposes its immutable registry digest. Production release commands accept
 that `@sha256` digest only; the mutable `latest` convenience tag is never release
-authority. Schema changes use the protected **Authorized API Schema Cutover**
-workflow and its `production` environment approval.
+authority. For current production changes follow the
+[deployment and recovery procedure](operations/deployment.md) and
+[host pull service guide](../server/pull/README.md). The canonical Phase 1
+and Phase 2 transition instructions below are historical. Their dispatch
+operations and standalone Web deployment have been retired.
 
 ## Canonical asset Phase 1 (expand)
 

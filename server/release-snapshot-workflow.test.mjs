@@ -2,25 +2,29 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
+import { apply, runStage } from './pull/apply.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/release-api-cutover.yml', import.meta.url), 'utf8');
-const snapshot = workflow.slice(workflow.indexOf('\n  snapshot:'), workflow.indexOf('\n  resolve_image:'));
 test('snapshot rejects deployment and forward-fix inputs', () => {
  const base = { ...process.env, RELEASE_OPERATION: 'snapshot', FINAL_IMAGE: '', FORWARD_FIX_ACKNOWLEDGEMENT: '', EXPECTED_IMAGE_REPO: 'ghcr.io/pcugame/pcu-graduationproject-v2-api', GITHUB_OUTPUT: '/dev/null' };
  assert.equal(spawnSync('bash', ['server/release-inputs.sh'], { env: base }).status, 0);
  for (const key of ['FINAL_IMAGE', 'FORWARD_FIX_ACKNOWLEDGEMENT']) assert.notEqual(spawnSync('bash', ['server/release-inputs.sh'], { env: { ...base, [key]: 'unexpected' } }).status, 0, key);
 });
 
-test('snapshot and cutover jobs are mutually exclusive under the existing production lock', () => {
+test('snapshot shares the gate and invokes only the isolated restore control for that SHA', async () => {
   assert.match(workflow, /group: production-object-cutover/);
-  assert.match(snapshot, /if: \$\{\{ inputs.operation == 'snapshot' \}\}/);
-  const cutover = workflow.split('\n  cutover:\n')[1].split('\n    needs:')[0];
-  assert.deepEqual([...cutover.matchAll(/inputs\.operation == '(.*?)'/g)].map(m => m[1]), ['forward-fix', 'release']);
-  assert.doesNotMatch(cutover, /inputs\.operation !=/);
-  assert.match(snapshot, /needs: authorize/);
-  assert.match(snapshot, /environment: production/);
-  assert.match(snapshot, /verify-release-source.mjs/);
-  assert.match(snapshot, /RELEASE_SOURCE_SHA: \$\{\{ github.sha \}\}/);
-  assert.match(snapshot, /bash "\$\{DEPLOY_DIR\}\/release-db-snapshot.sh"/);
-  assert.doesNotMatch(snapshot, /deploy\.sh|apply-contract|pg_restore|actions-gh-pages|upload-artifact|GHCR_TOKEN/);
+  assert.match(workflow, /inputs.operation == 'snapshot'/);
+  const stages = [];
+  const request = { source: '1'.repeat(40), key: '555-1', image: '' };
+  const result = await apply('snapshot', {
+    confirm: () => stages.push('confirm'),
+    stage: stage => runStage(stage, { request, deployDir: '/host', directory: '/candidate' },
+      (cmd, args, { env }) => {
+        stages.push(cmd, ...args.map(arg => arg.replaceAll('\\', '/')));
+        assert.equal(env.DEPLOY_DIR, '/host');
+        assert.equal(env.BUILD_REVIEW_REHEARSAL_IMAGE, undefined);
+      }),
+  });
+  assert.deepEqual(stages, ['confirm', 'timeout', '--kill-after=30s', '20m', 'bash', '/candidate/release-db-snapshot.sh', '1'.repeat(40)]);
+  assert.equal(result, 'complete');
 });

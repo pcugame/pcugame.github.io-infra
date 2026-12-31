@@ -2,6 +2,8 @@
 
 일반 운영 배포는 `Deploy Release`를 `master`에서 수동 실행한다. 정확한 source SHA의 검증된 불변 이미지를 사용하고, Web·API·DB migration을 같은 release에서 처리한다. master push에 따른 이미지 빌드는 운영 적용과 별개이다.
 
+운영 서버가 GitHub에 접속해 승인된 요청과 이미지를 가져온다. GitHub 러너는 서버로 SSH·SCP 접속을 하지 않는다. 한국 IP·Tailscale 관리 접속 제한을 유지한다. 첫 설치, 확인 명령, 키 교체, 중단된 요청 판정은 [서버 Pull 작업 설치와 복구](../../server/pull/README.md)를 따른다.
+
 이 브랜치의 release 코드는 Quadlet 전환이 완료된 host와 일반 release의 schema 사전 조건이 충족된 DB를 대상으로 한다. 신규 서버·빈 DB의 초기 설치 절차는 포함하지 않는다. 특정 migration의 최초 전환과 예외 이력은 [기존 전환 기록](manual-release.md)에 분리한다.
 
 ## Workflow와 실행 경계
@@ -12,9 +14,11 @@
 | Build API Release Image | [deploy-api.yml](../../.github/workflows/deploy-api.yml) | master의 지정 경로 push, 수동 실행 또는 재사용 호출. API 이미지 빌드·검증·게시 |
 | Deploy Release | [release-api-cutover.yml](../../.github/workflows/release-api-cutover.yml) | master에서 수동 운영 적용. 일반 입력은 `operation=release` |
 
-API build의 push 대상은 `apps/api/**`, `packages/contracts/**`, 루트 `package.json`·`package-lock.json`, `server/deploy.sh`·`server/deploy/**`, 해당 build workflow, `.github/release-gates/web-before-api/**`, `server/verify-release-source.mjs`·`server/verify-github-release-boundaries.mjs`이다. Web 또는 문서만 변경된 커밋에는 이 push build가 실행되지 않을 수 있으며, 일반 release가 필요한 이미지를 생성한다.
+API build의 push 대상은 `apps/api/**`, `tools/ue-inspector/**`, `.dockerignore`, `packages/contracts/**`, 루트 `package.json`·`package-lock.json`, `server/deploy.sh`·`server/deploy/**`, 해당 build workflow, `.github/release-gates/web-before-api/**`, `server/verify-release-source.mjs`·`server/verify-github-release-boundaries.mjs`이다. Web 또는 문서만 변경된 커밋에는 이 push build가 실행되지 않을 수 있으며, 일반 release가 필요한 이미지를 생성한다.
 
-Deploy Release는 `production` environment와 `production-object-cutover` 동시 실행 그룹을 사용한다. 실행 중인 작업을 자동 취소하지 않는다. control 검사는 `pcugame/pcugame.github.io-infra`, default branch `master`, 실행 ref `refs/heads/master`를 요구한다. 실제 GitHub required checks·review·environment 승인 설정은 저장소의 workflow 파일과 별도로 확인한다.
+Deploy Release는 `production` environment와 `production-object-cutover` 동시 실행 그룹을 사용한다. 실행 중인 작업을 자동 취소하지 않는다. control 검사는 `pcugame/pcugame.github.io-infra`, default branch `master`, 실행 ref `refs/heads/master`를 요구한다. 실제 GitHub required checks·review·environment 승인 설정은 저장소의 workflow 파일과 별도로 확인한다. 환경 이름만으로 검토자 승인이 보장되지는 않는다.
+
+`production` 단계에서 실행 번호와 시도 번호, 작업 종류, 필요한 경우 검증한 다이제스트를 요청으로 게시한다. 서버의 `pcu-release.timer`가 약 2분마다 현재 실행 중인 요청만 조회한다. 공개키로 검증한 서버 응답을 받을 때까지 Actions가 실행과 잠금을 유지한다. 10분 안에 서버가 수락하지 않으면 실패한다. 실행 중 취소는 서버의 SQL이나 서비스 전환을 중단하지 못할 수 있으므로 반드시 호스트 영수증을 확인한다.
 
 ## 배포 전 조건
 
@@ -27,14 +31,12 @@ Deploy Release는 `production` environment와 `production-object-cutover` 동시
 
 | 설정 | 용도 |
 | --- | --- |
-| `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_PORT` secrets | 서버에 release 제어 파일 전달과 SSH 실행 |
-| `DEPLOY_COMPOSE_PATH` secret | 서버 배포 디렉터리. 일반 release의 기본 경로는 `/srv/graduationproject_v2` |
-| `GHCR_USERNAME`, `GHCR_TOKEN` secrets | 운영 호스트의 GHCR 로그인 |
 | `PAGES_DEPLOY_TOKEN` secret | 외부 Pages 저장소 게시 권한 |
-| `SMOKE_PUBLIC_OBJECT_URL` secret | 선택 사항. 공개 파일 smoke 대상 지정. 없으면 실행 중인 API의 공개 전시회 poster에서 선택 |
 | `VITE_API_BASE_URL`, `VITE_GOOGLE_CLIENT_ID` variables | Web build 설정 |
 | `VITE_BASE_PATH`, `VITE_VISIBILITY_CONTROLS_ENABLED` variables | Web build 선택 설정. workflow 기본값은 `/`, `false` |
 | `API_TARGET_PLATFORMS` variable | API 이미지 build 대상. 기본값 `linux/amd64` |
+
+배포 계정의 `~/.config/pcu-release/`에서 `ghcr.user`, `github.token`, `receipt.key`와 선택 설정 `smoke-url`을 관리한다. GitHub의 기존 SSH 및 GHCR 배포용 secrets는 새 워크플로에서 참조하지 않는다. 전환과 비상 경로 확인 후 다른 사용처가 없는 기존 전용 키와 토큰을 폐기한다.
 
 이미지 build는 `GITHUB_TOKEN`으로 GHCR에 게시한다. Pages 검사는 대상 저장소 `pcugame/pcugame.github.io`의 활성 상태, default branch `master`, 토큰의 쓰기 권한을 확인한다. 특정 계정이나 관리자 권한을 요구하는 검사는 없다.
 
@@ -49,7 +51,7 @@ GitHub Actions에서 **Deploy Release**를 선택하고 다음과 같이 실행�
 
 [release-inputs.sh](../../server/release-inputs.sh)는 일반 release의 수동 이미지·forward-fix 입력을 거부한다. Source는 workflow를 실행한 정확한 master SHA이며 별도 source 입력은 없다.
 
-일반 release 순서는 preflight → backup/drain → migration → API·worker activation → complete runtime health → Web publication → final smoke이다. Source 검증·이미지 선택과 `production` environment gate를 거친 뒤 Web test·lint·build, SHA 기록과 Pages recovery capture를 준비한다. 서버 단계는 [release-orchestrate.sh](../../server/release-orchestrate.sh), 단계 순서는 [Deploy Release](../../.github/workflows/release-api-cutover.yml)를 기준으로 한다.
+일반 release 순서는 preflight → backup/drain → migration → API·worker activation → complete runtime health → Web publication → final smoke이다. Source 검증·이미지 선택과 `production` environment gate를 거친 뒤 Web test·lint·build, SHA 기록과 Pages recovery capture를 준비한다. 서버는 [apply.mjs](../../server/pull/apply.mjs)가 정한 순서로 [release-orchestrate.sh](../../server/release-orchestrate.sh)를 실행한다. [Deploy Release](../../.github/workflows/release-api-cutover.yml)는 상태 서명을 확인한 뒤 웹을 게시하고 서버의 최종 검증까지 기다린다.
 
 ### 성공한 CI 재사용
 
@@ -63,7 +65,7 @@ API 검증 기록이 있으면 이미지 빌드 전의 중복 `verify:api-releas
 
 [resolve-release-image.mjs](../../server/resolve-release-image.mjs)는 같은 SHA의 성공한 master build에서 `verified-api-release-<SHA>` artifact를 찾는다. manifest 보관 기간은 30일이다. 사용 가능한 결과가 없으면 기존 build workflow를 호출하여 같은 소스를 빌드한다.
 
-이미지는 `ghcr.io/pcugame/pcu-graduationproject-v2-api@sha256:<digest>`로 선택한다. build가 게시하는 `latest` tag는 배포 입력이 아니다. build와 서버 사전 검사에서 OCI revision label, digest와 필요한 runtime·release CLI 구성을 검증한다. API·worker·migration에는 같은 release 이미지를 사용한다.
+이미지는 `ghcr.io/pcugame/pcu-graduationproject-v2-api@sha256:<digest>`로 선택한다. build가 게시하는 `latest` tag는 배포 입력이 아니다. build와 서버 사전 검사에서 OCI revision label, digest와 필요한 runtime·release CLI 구성을 검증한다. API·worker·migration에는 같은 release 이미지를 사용한다. 서버가 점검 정지 전에 임시 인증 파일로 한 번만 가져온 뒤 파일을 지운다. 이후에는 같은 로컬 이미지의 digest와 source를 재검사한다. 배포 스크립트와 Quadlet 후보는 `${DEPLOY_DIR}/pull-state/<run_id>-<run_attempt>/controls/server/`에 두고 운영 설정과 백업은 기존 경로에 유지한다.
 
 Web의 test·lint·build와 Pages 접근 검사를 수행한다. 서버의 `preflight`는 공개 파일 smoke 대상 준비·검증, 이미지·DB 호환성 검사와 IP 차단 상태 점검을 수행한다. 다음 `backup` 단계에서 온라인 DB snapshot·격리 복원 검증을 수행한다. 호환성 검사가 실패하면 일반 release를 계속 진행하지 않는다.
 
@@ -104,11 +106,11 @@ Pages 대상과 쓰기 권한을 다시 검사하고, 준비한 `apps/web/dist`�
 
 검증을 완료하면 source SHA와 image digest를 실행 로그 및 `${DEPLOY_DIR}/cutover-state/deployed-<SHA>.txt`에 기록한다. Release 완료 기록에는 workflow 실행 링크와 변경 기능 검증 결과도 남긴다.
 
-## 러너에서 운영 서버로 연결하지 못할 때
+## Pull 작업이 중단됐을 때
 
 ### 온라인 백업만 실행
 
-GitHub 작업의 파일 전송 단계에서 연결 시간이 초과되면 서버의 SSH 접속 기록과 작업별 실행 결과를 먼저 확인한다. `Snapshot DB and verify isolated restore`가 생략됐고 다른 배포가 없으면 기존 관리 PC에서 다음 명령으로 백업할 수 있다.
+먼저 [Pull 작업의 실행 기록과 장애 처리](../../server/pull/README.md#실행-기록과-장애-처리)를 확인한다. 진행 중인 배포나 미해결 요청이 없고 백업을 실행하지 않은 경우 기존 관리 PC에서 다음 명령으로 백업할 수 있다.
 
 ```sh
 node server/operator-snapshot.mjs
@@ -120,11 +122,11 @@ GitHub `master`의 백업 스크립트와 서버에 설치된 사본의 SHA-256�
 
 ### 이미지 전달과 서비스 전환
 
-운영자가 승인된 관리 연결을 쓸 수 있고 기존 실행이 **파일 전송 전**에 끝났다면 `Deploy Release`의 `prepare-transfer`를 선택할 수 있다. 기존 실행에서 서비스 중지나 DB 변경을 시도했다면 먼저 [실패와 복구](#실패와-복구)를 따른다. 새 작업은 동일한 `master` 검사와 `production` 환경을 거쳐 이미지만 준비한다. 서비스와 Pages는 그대로 유지된다.
+운영자가 승인된 관리 연결을 쓸 수 있고 기존 실행이 **서비스 변경 전**에 끝났다면 `Deploy Release`의 `prepare-transfer`를 선택할 수 있다. 기존 실행에서 서비스 중지나 DB 변경을 시도했다면 먼저 [실패와 복구](#실패와-복구)를 따른다. 새 작업은 동일한 `master` 검사와 `production` 환경을 거쳐 이미지만 준비한다. 서비스와 Pages는 그대로 유지된다.
 
 1. 성공한 실행의 SHA와 이미지 주소를 기록한다. [Skopeo](https://github.com/containers/skopeo/blob/main/docs/skopeo-copy.1.md)로 이미지 목록과 다이제스트를 보존한 뒤 [서버 공개키](../../server/release-receiver.asc)로 암호화한다. `sealed-api-<SHA>-<시도 번호>` 산출물은 하루 보관한다. 실행 번호와 시도 번호를 합친 `<run_id>-<run_attempt>`를 복구 키로 쓴다.
-2. 해당 실행에서 받은 `api.oci.gpg`와 같은 SHA의 제어 파일을 운영 서버로 전달한다. 일반 배포의 복사 목록에 [수신 스크립트](../../server/receive-release-image.sh)를 추가한다. 배포 계정으로 승인된 실행의 `FINAL_IMAGE`, `RELEASE_SOURCE_SHA`, `DEPLOY_DIR`, `RELEASE_RUN_KEY`를 지정한다. `bash receive-release-image.sh /절대경로/api.oci.gpg`로 이미지를 가져온다. 다이제스트와 소스 SHA가 일치해야 한다. 이 단계에서는 서비스를 중지하지 않는다.
-3. 같은 SHA에서 일반 배포와 동일한 설정으로 Web을 빌드하고 SHA를 기록한다. Pages 쓰기 권한 검사와 복구 지점 캡처를 마친다. 다른 배포가 없고 `master`가 그대로인지 확인한다. 파일 전달 작업 종료 후에는 GitHub 동시 실행 잠금이 해제되므로 운영자 간에 배포를 겹치지 않는다.
+2. 해당 실행에서 받은 `api.oci.gpg`와 같은 SHA의 제어 파일을 운영 서버로 전달한다. [제어 파일 목록](../../server/pull/control.mjs)에 [수신 스크립트](../../server/receive-release-image.sh)를 추가한다. 별도 디렉터리에 풀고 `RELEASE_CONTROL_DIR`를 그 안의 `server` 경로로 지정한다. 배포 계정으로 승인된 실행의 `FINAL_IMAGE`, `RELEASE_SOURCE_SHA`, `DEPLOY_DIR`, `RELEASE_RUN_KEY`를 지정한다. `bash receive-release-image.sh /절대경로/api.oci.gpg`로 이미지를 가져온다. 다이제스트와 소스 SHA가 일치해야 한다. 이 단계에서는 서비스를 중지하지 않는다.
+3. 같은 SHA에서 일반 배포와 동일한 설정으로 Web을 빌드하고 SHA를 기록한다. Pages 쓰기 권한 검사와 복구 지점 캡처를 마친다. 다른 배포가 없고 `master`가 그대로인지 확인한다. 파일 전달 작업 종료 후에는 GitHub 동시 실행 잠금이 해제된다. 수동 제어 전 타이머를 중지하고 같은 셸에서 `exec 9>"$DEPLOY_DIR/cutover-state/operator-release.lock"`과 `flock -n 9`로 잠금을 확보한 뒤 미해결 `pull-state/active`가 없는지 확인한다. 완료 후 잠금을 해제하고 타이머를 재개한다.
 4. 서버의 배포 셸에서만 `export PULL_API_IMAGE=false`를 지정한다. `bash release-orchestrate.sh`로 `preflight`, `backup`, `migrate`, `activate`, `health`를 순서대로 한 번씩 실행한다. 실패하면 즉시 중단하고 같은 복구 경계를 적용한다. 정상 상태를 확인한 뒤에만 Pages에 해당 빌드를 게시하고 `smoke`로 완료 기록을 남긴다. 검토 활성화가 필요하면 같은 SHA에서 `enable-build-review`를 별도 실행한다.
 
 수신용 GnuPG 키는 배포 계정만 접근하는 `cutover-state/transfer-gnupg`에 있다. 현재 키는 2028년 12월 30일 만료된다. 교체할 때는 서버의 새 전용 디렉터리에서 `gpg --quick-generate-key 'PCU release receiver' rsa3072 encr 2y`로 생성하고 공개키만 `gpg --armor --export <지문>`으로 내보낸다. 관리 연결에서 확인한 지문과 공개키가 일치하는지 검토하고 PR로 갱신한다. 수신 키나 서버 환경 파일을 저장소 또는 산출물에 넣지 않는다.
@@ -146,10 +148,11 @@ GitHub `master`의 백업 스크립트와 서버에 설치된 사본의 SHA-256�
 
 ## Snapshot과 forward-fix
 
-Deploy Release의 `operation` 선택지는 `release`, `snapshot`, `forward-fix`, `enable-build-review`, `prepare-transfer`다. 모두 `master`에서 실행하며 서버 작업과 암호화된 이미지 전달 준비에는 `production` 환경을 적용한다.
+Deploy Release의 `operation` 선택지는 `release`, `snapshot`, `forward-fix`, `enable-build-review`, `prepare-transfer`, `check-pull`이다. 모두 `master`에서 실행하며 서버 작업과 암호화된 이미지 전달 준비에는 `production` 환경을 적용한다.
 
 | Operation | 입력과 실행 범위 |
 | --- | --- |
+| `check-pull` | 서버가 요청과 제어 커밋, 공개키를 확인하고 서명한 결과를 보낸다. 이미지 설치, DB 작업, 서비스 변경, 웹 게시는 없다. |
 | `snapshot` | `final_api_image`와 `forward_fix_acknowledgement`를 비워 둔다. DB snapshot과 격리 복원 검증을 수행한다. Migration·runtime activation·Web 게시는 수행하지 않는다. |
 | `forward-fix` | `final_api_image`에 허용된 API 저장소의 불변 `@sha256` 이미지를 지정하고 `forward_fix_acknowledgement=I_ACKNOWLEDGE_CONTRACT_FORWARD_FIX`를 입력한다. Artifact 사전 검사, smoke 대상 준비, drain·백업, schema 검사, runtime activation과 최종 runtime·공개 파일 smoke를 수행한다. |
 
@@ -157,13 +160,13 @@ Forward-fix는 migration 적용이나 Web build·게시를 수행하지 않는�
 
 ## 실패와 복구
 
-자동 복구의 source of truth는 workflow migration step의 outcome이 아니라 서버의 persisted `migration-attempted` marker이다. `assert-pre-migration`은 marker의 부재를 확인하고 해당 실행의 `runtime.json` capture를 읽을 수 있어야 성공한다. Marker가 존재하거나 접근 오류로 부재를 확인할 수 없으면 복구를 허용하지 않는다.
+서버의 `pull-state/<run_id>-<run_attempt>/receipt.json`과 저널에서 마지막 단계를 확인한다. `active`가 남은 경우 [중단된 요청 판정](../../server/pull/README.md#실행-기록과-장애-처리) 전에는 다시 실행하지 않는다. 이미 수락한 run ID의 GitHub 재실행은 거부한다. 자동 복구 가능 여부는 서버의 영속 `migration-attempted` marker로 판단한다. `assert-pre-migration`은 marker의 부재를 확인하고 해당 실행의 `runtime.json` capture를 읽을 수 있어야 성공한다. Marker가 존재하거나 접근 오류로 부재를 확인할 수 없으면 복구를 허용하지 않는다.
 
 | 복구 조건 | 현재 동작 |
 | --- | --- |
-| Workflow 실패 및 Pages capture 성공 | 서버에서 `assert-pre-migration` 실행. Migration step의 실행·생략 여부로 복구를 허용하지 않음 |
+| 백업·drain 또는 migration 단계 실패 | 서버에서 `assert-pre-migration` 실행. 통과한 경우에만 서명한 `recoverable` 응답을 전달 |
 | Marker 부재와 runtime capture 확인 | Pages 복구·이전 제공 상태 검증 진행. 이번 실행의 게시 결과인지 비교하여 후속 작성자의 변경을 덮지 않음 |
-| Pages 복구·검증 성공 | `WEB_RECOVERY_VERIFIED=true`로 runtime 복구 요청. 서버에서 marker 부재, capture, Quadlet·환경 정의와 이미지 identity를 다시 확인한 뒤 이전 앱을 systemd로 시작 |
+| Pages 복구·검증 성공 | 서버가 같은 시도에서 복구 단계 성공과 다음 대기 단계를 확인한 뒤 `WEB_RECOVERY_VERIFIED=true`로 runtime 복구 요청. 서버에서 marker 부재, capture, Quadlet·환경 정의와 이미지 identity를 다시 확인한 뒤 이전 앱을 systemd로 시작 |
 | Marker 존재·확인 오류 또는 capture 확인 실패 | 자동 Pages/runtime 복구 중단. DB 적용 이력·실제 schema·receipt와 로그 확인 필요 |
 | Migration 시도 이후 activation·health·Web publication·final smoke 실패 | 이전 binary·Web 자동 복구 없음. DB·Web 호환성을 확인한 수정 release 또는 별도로 판단한 DB·객체 복구 필요 |
 

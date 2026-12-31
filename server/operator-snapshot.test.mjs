@@ -28,6 +28,7 @@ test('uses the installed control matching the exact GitHub blob over one authent
   const { args, input } = f.connections[0];
   for (const arg of ['StrictHostKeyChecking=yes', 'BatchMode=yes', 'gameserver', '5050']) assert.ok(args.includes(arg));
   assert.match(input, /flock -n 9/);
+  assert.match(input, /test ! -e pull-state\/active && test ! -L pull-state\/active/);
   assert.match(input, /test ! -e cutover-state\/mutation-drained/);
   assert.match(input, /ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  release-db-snapshot\.sh/);
   assert.ok(input.indexOf('sha256sum --check -') < input.indexOf('bash ./release-db-snapshot.sh'));

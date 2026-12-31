@@ -30,11 +30,12 @@ test('stored selection binds exact source and public origin', () => {
 test('orchestrator prepares and probes a persisted selection before drain, then reuses it after start', async () => {
   const { readFileSync } = await import('node:fs');
   const script = readFileSync(new URL('./release-orchestrate.sh', import.meta.url), 'utf8');
-  const workflow = readFileSync(new URL('../.github/workflows/release-api-cutover.yml', import.meta.url), 'utf8');
+  const checkout = readFileSync(new URL('./pull/control.mjs', import.meta.url), 'utf8');
+  const host = readFileSync(new URL('./pull/apply.mjs', import.meta.url), 'utf8');
   const prepare = script.slice(script.indexOf('  preflight)'), script.indexOf('  migrate)'));
   assert.ok(prepare.indexOf('release-smoke-target.mjs" prepare') < prepare.indexOf('deploy drain'));
   assert.match(script, /release-smoke-target.mjs" read/);
-  assert.match(workflow, /SMOKE_PUBLIC_OBJECT_URL: \$\{\{ secrets.SMOKE_PUBLIC_OBJECT_URL \}\}/);
-  assert.match(workflow, /source: .*server\/release-smoke-target.mjs/);
-  assert.ok(workflow.indexOf('release-orchestrate.sh" activate') < workflow.indexOf('release-orchestrate.sh" smoke'));
+  assert.match(host, /env\.SMOKE_PUBLIC_OBJECT_URL = smokeUrl/);
+  assert.match(checkout, /'release-smoke-target.mjs'/);
+  assert.ok(host.indexOf("stage('activate')") < host.indexOf("stage('smoke')"));
 });
