@@ -1,6 +1,7 @@
 /* @vitest-environment jsdom */
 
 import { render, screen } from '@testing-library/react';
+import { TEMPORARY_POSTER_TEXT } from '../components/project/TemporaryPosterInfo';
 import { describe, expect, it, vi } from 'vitest';
 import { ProjectCard } from '../components/project/ProjectCard';
 import type { PublicProjectCard } from '../contracts';
@@ -59,5 +60,18 @@ describe('ProjectCard', () => {
 		expect(poster.getAttribute('loading')).toBe('eager');
 		expect(poster.getAttribute('decoding')).toBe('async');
 		expect(poster.getAttribute('fetchpriority')).toBeNull();
+	});
+
+	it('shows the temporary-poster indicator only for a flagged replacement', () => {
+		const poster = {
+			original: { url: 'https://images.test/original.webp', width: 1200, height: 1680 },
+			renditions: [],
+		};
+		const { rerender } = render(<ProjectCard project={project({ poster: { ...poster, isTemporaryPoster: true } })} year={2026} />);
+		const indicator = screen.getByLabelText(TEMPORARY_POSTER_TEXT);
+		expect(indicator.closest('button')?.classList.contains('archive-card')).toBe(true);
+		expect(indicator.getAttribute('tabindex')).toBeNull();
+		rerender(<ProjectCard project={project({ poster })} year={2026} />);
+		expect(screen.queryByLabelText(TEMPORARY_POSTER_TEXT)).toBeNull();
 	});
 });

@@ -1,4 +1,5 @@
 import type { ExternalLink, Platform, ProjectVideo as VideoInfo, ResponsiveImage } from '@pcu/contracts';
+import { isTemporaryPosterName } from '@pcu/contracts';
 import { ProjectVideo } from './ProjectVideo';
 import { ProjectPresentation, type ProjectPresentationData } from './ProjectPresentation';
 import { useEffect, useState } from 'react';
@@ -86,7 +87,8 @@ function ProjectPreview({
 			if (isPdfFile(poster)) {
 				items.push({ kind: 'poster-pdf', name: poster.name, label: '포스터(PDF)' });
 			} else {
-				items.push({ kind: 'poster-img', url: URL.createObjectURL(poster), label: '포스터' });
+				const url = URL.createObjectURL(poster);
+				items.push({ kind: 'poster-img', url, label: '포스터', image: { original: { url }, renditions: [], ...(isTemporaryPosterName(poster.name) ? { isTemporaryPoster: true } : {}) } });
 			}
 		}
 		videos.forEach((video, i) => {

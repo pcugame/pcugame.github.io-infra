@@ -702,3 +702,17 @@ button.archive-card {
   background: linear-gradient(135deg, color-mix(in srgb, var(--award-border) 9%, transparent), transparent 70%);
 }
 .archive-card[data-award-tone]:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 3px; }
+
+/* Temporary poster indicator: scoped, non-layout-shifting overlay. */
+.archive-card__image, .project-detail__poster, .modal-visual, .admin-project-edit-poster__preview, .modal-lightbox__panel { position: relative; }
+.project-detail__poster { width: fit-content; max-width: 100%; }
+.project-detail__poster > img { width: 100%; max-width: min(100%, 31.25rem); }
+.temp-poster-info { position: absolute; top: 8px; right: 8px; z-index: 5; display: inline-flex; align-items: center; pointer-events: none; }
+.temp-poster-info--standalone { pointer-events: auto; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.temp-poster-info__badge { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: rgba(0,0,0,.65); color: #fff; font-size: 12px; font-style: italic; font-weight: 700; line-height: 1; box-shadow: 0 1px 4px rgba(0,0,0,.3); pointer-events: auto; cursor: pointer; }
+.temp-poster-info__tooltip { position: absolute; top: calc(100% + 6px); right: 0; width: max-content; max-width: min(220px, calc(100vw - 32px)); padding: 6px 8px; border-radius: 6px; background: rgba(0,0,0,.85); color: #fff; font-size: 12px; line-height: 1.4; white-space: normal; overflow-wrap: break-word; opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility .15s ease; pointer-events: none; z-index: 6; }
+.temp-poster-info--standalone:hover .temp-poster-info__tooltip, .temp-poster-info--standalone:focus-visible .temp-poster-info__tooltip, .temp-poster-info--card:hover .temp-poster-info__tooltip, .temp-poster-info--card:focus-visible .temp-poster-info__tooltip, .archive-card:focus-visible .temp-poster-info--card .temp-poster-info__tooltip { opacity: 1; visibility: visible; }
+.modal-visual__frame:has(> .temp-poster-info) > .temp-poster-info { right: calc(31.25% + 8px); }
+.modal-visual__frame:has(> .temp-poster-info):has(> .project-awards) .modal-visual__zoom { left: 8px; right: auto; }
+.modal-lightbox__panel:has(> .temp-poster-info) .modal-lightbox__close { right: 40px; }
+.temp-poster-info--standalone:focus-visible { outline: 2px solid var(--color-primary, #2563eb); outline-offset: 2px; border-radius: 50%; }

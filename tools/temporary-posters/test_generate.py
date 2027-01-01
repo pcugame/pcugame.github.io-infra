@@ -57,6 +57,17 @@ class GeneratorTests(unittest.TestCase):
         with self.assertRaises(generate.PosterError):
             generate.validate_generated_image(path)
 
+    def test_no_badge_and_deterministic_naming(self):
+        from PIL import ImageFont
+
+        self.assertEqual(generate.deterministic_seed(27001, "구름 정원 야간열차"), 472378934)
+        self.assertEqual(generate.artifact_name(27001, "구름 정원 야간열차"), "pcu-temporary-27001-c3886a5abac7fed5-v2.png")
+        base = Image.new("RGB", (generate.WIDTH, generate.HEIGHT), (120, 80, 40))
+        default_font = ImageFont.load_default()
+        with patch.object(generate, "fit_title", return_value=(default_font, ["Night Train"])):
+            result = generate.compose(base, "Night Train", self.cli)
+        self.assertEqual(result.crop((20, 240, 145, 266)).tobytes(), base.crop((20, 240, 145, 266)).tobytes())
+
     def test_flat_and_black_frames(self):
         path = self.root / "raw.png"
         for color in ("black", "silver"):

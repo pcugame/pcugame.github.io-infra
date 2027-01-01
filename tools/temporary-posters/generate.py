@@ -31,7 +31,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageStat
 
-GENERATOR_VERSION = "1"
+GENERATOR_VERSION = "2"
+SEED_VERSION = "1"
 SCHEMA_VERSION = 1
 MAX_SAFE_INTEGER = 2**53 - 1
 MAX_TITLE_LENGTH = 200
@@ -49,12 +50,12 @@ POSITIVE_PROMPT = (
     "upper focal point, richly detailed magical landscape, vibrant colors, "
     "cinematic lighting, high quality digital painting"
 )
+
 NEGATIVE_PROMPT = (
     "text, letters, words, watermark, logo, signature, blurry, low quality, "
     "flat, monochrome, black, dark, deformed, duplicate, cropped, "
     "photograph, 3d render, low detail"
 )
-TEMPORARY_LABEL_KO = "임시 포스터"
 
 
 class PosterError(Exception):
@@ -110,7 +111,7 @@ def load_job(path: Path) -> tuple[int, str]:
 
 def deterministic_seed(project_id: int, title: str) -> int:
     digest = hashlib.sha256(
-        f"{GENERATOR_VERSION}:{project_id}:{title}".encode("utf-8")
+        f"{SEED_VERSION}:{project_id}:{title}".encode("utf-8")
     ).hexdigest()
     return int(digest[:8], 16) % (2**31)
 
@@ -120,7 +121,7 @@ def title_hash(title: str) -> str:
 
 
 def artifact_name(project_id: int, title: str) -> str:
-    return f"poster-{project_id}-{title_hash(title)}-v{GENERATOR_VERSION}.png"
+    return f"pcu-temporary-{project_id}-{title_hash(title)}-v{GENERATOR_VERSION}.png"
 
 
 def validate_generated_image(path: Path) -> Image.Image:
@@ -206,7 +207,7 @@ def fit_title(
     max_size: int = 44,
     min_size: int = 18,
 ) -> tuple[ImageFont.FreeTypeFont, list[str]]:
-    """Return the largest font (<=44px) whose wrapped title fits.
+    """Return the largest font (<=56px) whose wrapped title fits.
 
     Fits both the line count and, when given, the vertical budget so
     the block can never spill above the retained crop band.
@@ -241,48 +242,36 @@ def compose(base: Image.Image, title: str, font_path: Path) -> Image.Image:
     for y in range(grad_top, grad_end):
         t = min((y - grad_top) / (grad_peak - grad_top), (grad_end - y) / (grad_end - grad_peak))
         eased = t * t * (3.0 - 2.0 * t)
-        grad_draw.line([(0, y), (WIDTH, y)], fill=(0, 0, 0, round(188 * eased)))
+        grad_draw.line([(0, y), (WIDTH, y)], fill=(0, 0, 0, round(96 * eased)))
 
     canvas = Image.alpha_composite(canvas, overlay)
     draw = ImageDraw.Draw(canvas, "RGBA")
 
-    # --- Temporary label: inside the retained crop, top-left ---
-    label_font = ImageFont.truetype(str(font_path), 18)
-
-    label_text = TEMPORARY_LABEL_KO
-    label_w = draw.textlength(label_text, font=label_font)
-    pad_x, pad_y = 12, 6
-    x0, y0 = 20, CROP_TOP + 16
-    x1 = int(x0 + label_w + 2 * pad_x)
-    y1 = y0 + 18 + 2 * pad_y
-    draw.rounded_rectangle([x0, y0, x1, y1], radius=9, fill=(0, 0, 0, 150))
-    draw.text(
-        (x0 + pad_x, y0 + pad_y),
-        label_text,
-        font=label_font,
-        fill=(255, 255, 255, 235),
-    )
-
     # --- Title: bottom-centred, inside the retained crop ---
+    # No visible temporary label or badge: the UI owns that indication.
     margin_x = 40
     margin_bottom = 24
     max_width = WIDTH - 2 * margin_x
-    # Vertical budget: from just below the label to the crop bottom.
-    max_height = (CROP_BOTTOM - margin_bottom) - (y1 + 18)
+    # Vertical budget: from the top of the retained crop to its bottom.
+    max_height = (CROP_BOTTOM - margin_bottom) - (CROP_TOP + 16)
     font, lines = fit_title(
         draw, title, font_path, max_width,
-        max_lines=4, max_height=max_height, max_size=44,
+        max_lines=4, max_height=max_height, max_size=56,
     )
     if lines:
-        line_height = int(font.size * 1.28)
+        line_height = int(font.size * 1.18)
         total_h = line_height * len(lines)
         y = CROP_BOTTOM - margin_bottom - total_h
         for line in lines:
-            w = draw.textlength(line, font=font)
-            x = (WIDTH - w) / 2
-            # Soft, offset shadow for legibility without a hard outline.
-            draw.text((x + 1.5, y + 2), line, font=font, fill=(0, 0, 0, 170))
-            draw.text((x, y), line, font=font, fill=(255, 255, 255, 255))
+            left, _top, right, _bottom = draw.textbbox((0, 0), line, font=font, stroke_width=1)
+            x = (WIDTH - (right - left)) / 2 - left
+            # Soft, offset shadow plus a restrained stroke for legibility
+            # over varied source art, keeping the artwork visible.
+            draw.text((x + 1.5, y + 2), line, font=font, fill=(0, 0, 0, 150))
+            draw.text(
+                (x, y), line, font=font, fill=(255, 255, 255, 255),
+                stroke_width=1, stroke_fill=(0, 0, 0, 180),
+            )
             y += line_height
 
     return canvas.convert("RGB")

@@ -1,7 +1,9 @@
 import { awardStyle, awardTone, orderedAwards } from './awardTone';
 import { AwardBadge } from './AwardBadge';
 import { useEffect, useRef } from 'react';
+import { isTemporaryPosterName } from '@pcu/contracts';
 import type { PublicProjectCard } from '../../contracts';
+import { TemporaryPosterInfo } from './TemporaryPosterInfo';
 import { ResponsiveImage } from '../common';
 
 interface Props {
@@ -22,6 +24,7 @@ function LocalCardPoster({ file, title }: { file: File; title: string }) {
 }
 
 export function ProjectCard({ project, onSelect, localPoster }: Props) {
+  const isTemporary = localPoster ? isTemporaryPosterName(localPoster.name) : Boolean(project.poster?.isTemporaryPoster);
   return (
     <button
       type="button"
@@ -44,6 +47,7 @@ export function ProjectCard({ project, onSelect, localPoster }: Props) {
             <span>{project.title.charAt(0)}</span>
           </div>
         )}
+        {isTemporary && <TemporaryPosterInfo variant="card" />}
         {Boolean(project.awards?.length) && (
           <span className="archive-card__awards" role="group" aria-label="수상 내역">
             {orderedAwards(project.awards).map(award => <AwardBadge key={award.id} award={award} />)}

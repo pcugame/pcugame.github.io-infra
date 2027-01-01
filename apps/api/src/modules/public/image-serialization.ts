@@ -1,4 +1,4 @@
-import type { ResponsiveImage } from '@pcu/contracts';
+import { isTemporaryPosterName, type ResponsiveImage } from '@pcu/contracts';
 import { publicObjectUrl } from '../../shared/public-origin.js';
 import { IMAGE_RENDITION_PROFILES } from '../../shared/responsive-image.js';
 
@@ -15,6 +15,8 @@ export interface PublicImageRepresentationRecord {
 }
 
 export interface PublicImageSourceRecord {
+	kind?: string;
+	originalName?: string;
 	representations?: PublicImageRepresentationRecord[];
 }
 
@@ -38,6 +40,7 @@ export async function serializePublicImage(
 		return undefined;
 	}
 	return {
+			...(source.kind === 'POSTER' && isTemporaryPosterName(source.originalName) ? { isTemporaryPoster: true as const } : {}),
 			original: {
 				url: publicObjectUrl(options.publicAssetOrigin, original.objectKey),
 				...(original.width != null ? { width: original.width } : {}),
