@@ -41,7 +41,7 @@
 
 전시회를 만들고 제출을 열어 주세요. 작품마다 포스터가 표시되는지, 영상이 재생되는지, 게임 파일 검사가 끝났는지 확인한 뒤 공개할 수 있습니다. 현장 행사를 준비할 때는 투표와 추첨을 전시회에 연결하고 관람객에게 공유할 QR 코드를 확인하세요.
 
-[작품 공개 요건](docs/operations/project-publication.md) · [웹 빌드 검토](docs/architecture/upload-validation.md#다중-엔진-빌드-검사) · [외부 서버 연결 승인](docs/unity-webgl/003-approved-connections.md) · [투표·추첨 운영](docs/operations/exhibition-voting.md)
+[연구실에서 임시 포스터 만들기](docs/operations/temporary-posters.md) · [작품 공개 요건](docs/operations/project-publication.md) · [웹 빌드 검토](docs/architecture/upload-validation.md#다중-엔진-빌드-검사) · [외부 서버 연결 승인](docs/unity-webgl/003-approved-connections.md) · [투표·추첨 운영](docs/operations/exhibition-voting.md)
 
 ## 개발과 운영에 필요한 문서
 

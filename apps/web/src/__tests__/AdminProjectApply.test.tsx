@@ -46,6 +46,33 @@ beforeEach(() => {
 afterEach(() => { cleanup(); client?.clear(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 describe('global project Apply', () => {
+	const requestLabel = '임시 포스터 생성 요청 내려받기';
+	it('downloads only the saved title and id without changing the project', async () => {
+		mount(); await ready(); goTo(2);
+		const link = screen.getByRole('link', { name: requestLabel });
+		expect(link.getAttribute('download')).toBe('7.json');
+		expect(JSON.parse(decodeURIComponent(link.getAttribute('href')!.split(',')[1]!)))
+			.toEqual({ schema: 1, projectId: 7, title: stored.title });
+		expect(adminProjectApi.update).not.toHaveBeenCalled();
+		goTo(0); change('작품명 *', '새 제목'); goTo(2);
+		expect(screen.queryByRole('link', { name: requestLabel })).toBeNull();
+	});
+
+	it.each(['existing', 'processing', 'student', 'queued'])('withholds the request for %s', async reason => {
+		if (reason === 'existing') stored.posterAssetId = 42;
+		if (reason === 'student') control.role = 'USER';
+		if (reason === 'processing') {
+			const missing = { ready: false, processing: false };
+			stored.requiredAssets = { nativeBuild: missing, webBuild: missing, video: missing,
+				poster: { ready: false, processing: true }, readyCount: 0, totalCount: 4, complete: false };
+		}
+		if (reason === 'queued') control.entries = [{
+			id: 1, uploadId: 'local', kind: 'POSTER', zone: 'poster', status: 'pending',
+		} as UploadEntry];
+		mount(); await ready(); goTo(2);
+		expect(screen.queryByRole('link', { name: requestLabel })).toBeNull();
+	});
+
 	it('keeps Apply visible across all steps and disables invalid input', async () => {
 		mount(); await ready();
 		const button = () => screen.getByRole('button', { name: /^(변경사항 적용|저장|공개 제출)$/ }) as HTMLButtonElement;
