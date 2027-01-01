@@ -35,7 +35,7 @@ function wakeCommittedCleanup(deps: ProjectServiceDependencies): void {
 }
 
 
-function capabilities(project: { status?: string; creatorId: number; members: Array<{ userId: number | null }>; exhibition: { isModificationEnabled?: boolean } }, userId: number, role: string) {
+function capabilities(project: { status?: string; creatorId: number; members: Array<{ userId: number | null }>; exhibition: { isModificationEnabled?: boolean }; submission?: { actorId: number; state: string } | null }, userId: number, role: string, detail = false) {
 	const isModificationEnabled = project.exhibition.isModificationEnabled !== false;
 	const privileged = role === 'ADMIN' || role === 'OPERATOR';
 	const related = project.creatorId === userId || project.members.some((member) => member.userId === userId);
@@ -46,6 +46,7 @@ function capabilities(project: { status?: string; creatorId: number; members: Ar
 		canChangeVisibility: direct,
 		canDelete: direct,
 		canRequestChange: !privileged && !isModificationEnabled && related && project.status !== 'DRAFT',
+		...(detail && 'submission' in project ? { canUploadPoster: direct && (project.submission?.state !== 'PENDING' || project.submission.actorId === userId) } : {}),
 	};
 }
 
@@ -128,7 +129,7 @@ export async function getProjectDetail(
 		if (!isMember) throw forbidden('Not your project');
 	}
 	const detail = deps.serializeProjectDetail(project);
- return { ...detail, publicationReadiness: detail.publicationReadiness ? { ...detail.publicationReadiness, canOverride: userRole === 'ADMIN' } : undefined, ...capabilities(project, userId, userRole), canEditWebglDisplay: (userRole === 'ADMIN' || userRole === 'OPERATOR') || (project.creatorId === userId && project.exhibition.isModificationEnabled !== false) };
+ return { ...detail, publicationReadiness: detail.publicationReadiness ? { ...detail.publicationReadiness, canOverride: userRole === 'ADMIN' } : undefined, ...capabilities(project, userId, userRole, true), canEditWebglDisplay: (userRole === 'ADMIN' || userRole === 'OPERATOR') || (project.creatorId === userId && project.exhibition.isModificationEnabled !== false) };
 }
 
 /** Partial-update a project */
@@ -158,7 +159,7 @@ export async function updateProject(
 		...(patch.sortOrder !== undefined ? { sortOrder: patch.sortOrder } : {}),
 	}, actor);
 	const detail = deps.serializeProjectDetail(updated);
- return { ...detail, publicationReadiness: detail.publicationReadiness ? { ...detail.publicationReadiness, canOverride: actor.role === 'ADMIN' } : undefined, ...capabilities(updated, actor.id, actor.role), canEditWebglDisplay: (actor.role === 'ADMIN' || actor.role === 'OPERATOR') || (updated.creatorId === actor.id && updated.exhibition.isModificationEnabled !== false) };
+ return { ...detail, publicationReadiness: detail.publicationReadiness ? { ...detail.publicationReadiness, canOverride: actor.role === 'ADMIN' } : undefined, ...capabilities(updated, actor.id, actor.role, true), canEditWebglDisplay: (actor.role === 'ADMIN' || actor.role === 'OPERATOR') || (updated.creatorId === actor.id && updated.exhibition.isModificationEnabled !== false) };
 }
 
 /** Delete a project and its associated asset files from S3 */

@@ -193,6 +193,12 @@ function ProjectEditor({ project, isPrivileged, canEditContent }: { project: Adm
 	const selected = (kind: string) => pendingEntries.filter(entry => entry.kind === kind).flatMap(entry => entry.file instanceof File ? [entry.file] : []);
 	const storedAssets = queue.storedAssets ?? project.assets;
 	const savedPoster = (queue.removals ?? []).includes(project.posterAssetId ?? -1) || (project.posterAssetId !== undefined && !storedAssets.some(asset => asset.id === project.posterAssetId)) ? undefined : project.poster;
+	const posterStatus = project.requiredAssets?.poster;
+	const hasPersistedPoster = project.poster || project.posterAssetId != null
+		|| storedAssets.some(asset => asset.kind === 'POSTER')
+		|| posterStatus?.ready || posterStatus?.processing;
+	const canRequestPoster = isPrivileged && canEditContent && !pending && !hasChanges
+		&& !hasPersistedPoster && !pendingEntries.some(entry => entry.kind === 'POSTER');
 	const savedGame = storedAssets.find(asset => asset.kind === 'GAME' && !(queue.removals ?? []).includes(asset.id));
 	const existingMedia = useMemo<PreviewMediaItem[]>(() => {
 		const media: PreviewMediaItem[] = [];
@@ -249,6 +255,13 @@ function ProjectEditor({ project, isPrivileged, canEditContent }: { project: Adm
 							/>} />}
 				files={<>
 					<p className="submission-studio__upload-recommendation">공개하려면 포스터·네이티브 게임·동영상이 필요합니다. WebGL·스크린샷·기타 자료는 선택입니다.</p>
+					{canRequestPoster && <div className="form-field">
+						<a className="btn btn--secondary" download={`${project.id}.json`}
+							href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify({ schema: 1, projectId: project.id, title: project.title }))}`}>
+							임시 포스터 생성 요청 내려받기
+						</a>
+						<p className="field-hint">{project.canUploadPoster === false ? '현재 로그인한 계정은 다른 학생의 대기 중인 초안에 업로드할 수 없습니다. 원본 제출 학생만 포스터를 등록할 수 있습니다. 완성된 PNG를 제출 학생에게 비공개로 보내고, 학생이 원본 파일명을 유지한 채 직접 선택·적용하도록 안내하세요.' : '연구실 생성기에 요청 파일을 넣고, 결과를 검토한 뒤 포스터 파일로 선택하세요.'}</p>
+					</div>}
 					<AdminProjectAssetManager canEditContent={canEditContent} studio canRetryVideos={isPrivileged} videoRetryDisabled={pending || hasChanges} webglActions={<Button variant="secondary" size="small" aria-label="웹 빌드 설정" aria-haspopup="dialog" disabled={pending} onClick={() => setShowWebglSettings(true)}>설정</Button>} />
 					{isPrivileged && <BuildReviewPanel projectId={id} />}
 				</>}

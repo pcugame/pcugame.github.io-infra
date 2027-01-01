@@ -9,7 +9,12 @@ export const RESPONSIVE_IMAGE_PROFILES = [
 
 export type ResponsiveImageProfile = (typeof RESPONSIVE_IMAGE_PROFILES)[number]['profile'];
 
+export function isTemporaryPosterName(name?: string): boolean {
+	return typeof name === 'string' && /^pcu-temporary-[1-9][0-9]*-[0-9a-f]{16}-v2\.png$/.test(name);
+}
+
 export type ResponsiveImage = {
+	isTemporaryPoster?: true;
 	original: {
 		url: string;
 		width?: number;

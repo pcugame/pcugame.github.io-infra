@@ -84,6 +84,7 @@ export function classifyProjectFile(
 export interface UploadEntry {
 	id: number;
 	uploadId: string;
+	expectedPosterAssetId?: number | null;
 	sizeKnown?: boolean;
 	binding?: import('./directUploadTask').SubmissionBinding;
 	file: File | Pick<File, 'name' | 'size' | 'type'>;

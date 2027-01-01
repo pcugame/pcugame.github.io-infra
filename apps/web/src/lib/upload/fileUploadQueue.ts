@@ -8,12 +8,12 @@ import type { DirectAssetUploadKind, DirectAssetUploadOwner, DirectAssetUploadSt
 export type FileUploadPhase = 'waiting' | 'checking' | 'preparing' | 'uploading' | 'transferred' | 'completing' | 'verifying' | 'review' | 'ready' | 'failed' | 'cancelled' | 'cancelling' | 'cancel-unconfirmed';
 export type FileUploadSpec = {
  id: string; owner: DirectAssetUploadOwner; kind: DirectAssetUploadKind;
- file?: File; name: string; size?: number; binding?: SubmissionBinding; legacyKey?: string;
+ file?: File; name: string; size?: number; binding?: SubmissionBinding; legacyKey?: string; expectedPosterAssetId?: number | null;
 };
 export type FileUploadRowState = FileUploadSpec & {
- phase: FileUploadPhase; needsReplacement?: boolean; progress?: DirectAssetUploadProgress; error?: string;
+ phase: FileUploadPhase; needsReplacement?: boolean; progress?: DirectAssetUploadProgress; error?: string; discarded?: boolean;
 };
-type Job = { spec: FileUploadSpec; reviewEpoch?: number; replacedSessionId?: string; task?: DirectUploadTask; detach?: () => void; unsubscribe?: () => void; init?: Promise<void>; cancelled?: boolean; cancellation?: Promise<void>; settleCancel?: () => void; cancelVersion?: number; metadataConfirmed?: boolean; selection?: AbortController };
+type Job = { spec: FileUploadSpec; reviewEpoch?: number; replacedSessionId?: string; task?: DirectUploadTask; detach?: () => void; unsubscribe?: () => void; init?: Promise<void>; cancelled?: boolean; cancellation?: Promise<void>; settleCancel?: () => void; cancelVersion?: number; metadataConfirmed?: boolean; selection?: AbortController; discardOnAttach?: boolean };
 const terminal = new Set(['CANCELLED', 'REJECTED', 'EXPIRED']);
 function processingPhase(state: string): FileUploadPhase {
  return state === 'AWAITING_REVIEW' ? 'review' : state === 'COMPLETING' ? 'completing' : 'verifying';
@@ -36,7 +36,8 @@ export class FileUploadQueue {
  setOnChange(listener?: (row: FileUploadRowState) => void) { this.onChange = listener; }
  private scope: string;
  private mode: 'user' | 'admin';
- constructor(scope: string, mode: 'user' | 'admin', ownerKey = '') { this.scope = scope; this.mode = mode; this.ownerKey = ownerKey; }
+ private discardOnCancel: boolean;
+ constructor(scope: string, mode: 'user' | 'admin', ownerKey = '', discardOnCancel = false) { this.scope = scope; this.mode = mode; this.ownerKey = ownerKey; this.discardOnCancel = discardOnCancel; }
  readonly ownerKey: string;
  getSnapshot = () => this.rows;
  subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
@@ -55,6 +56,7 @@ export class FileUploadQueue {
     this.rows = this.rows.map(row => row.id === spec.id ? { ...row, ...job.spec } : row);
     continue;
    }
+   if (window.sessionStorage.getItem(`${this.key(spec)}:outcome`) === 'discarded') continue;
    this.jobs.set(spec.id, { spec });
    window.sessionStorage.setItem(`${this.key(spec)}:file`, JSON.stringify({ ...spec, file: undefined }));
    let phase: FileUploadPhase = spec.binding?.state === 'READY' ? 'ready' : 'waiting';
@@ -99,12 +101,18 @@ export class FileUploadQueue {
     onCancelSettled: () => undefined,
     onCancelled: () => {
      job.settleCancel?.();
+     if (this.discardOnCancel && window.sessionStorage.getItem(`${this.key(job.spec)}:outcome`) === 'rejected-before-creation') {
+      if (!job.detach) { job.discardOnAttach = true; return; }
+      this.discardConfirmedCancelled(id);
+      return;
+     }
      window.sessionStorage.setItem(`${this.key(job.spec)}:outcome`, 'cancelled');
      this.publish(id, { phase: 'cancelled', error: undefined, progress: undefined });
     },
     onCancelReady: (saved, state) => { void this.observeReady(job, saved, state); },
     onCancelError: (error, state) => { job.settleCancel?.(); this.publish(id, { phase: state ? 'failed' : 'cancel-unconfirmed', error: getApiErrorMessage(error) }); },
    });
+   if (job.discardOnAttach) { job.discardOnAttach = false; this.discardConfirmedCancelled(id); return; }
    let handoff = task.getSnapshot().handoff;
    job.unsubscribe = task.subscribe(() => {
     const snapshot = task.getSnapshot();
@@ -180,6 +188,19 @@ export class FileUploadQueue {
  canDiscardUnstarted(id: string) {
   const job = this.jobs.get(id);
   return !job || (!job.task && !job.init && !['', ':creation', ':cancellation'].some(suffix => window.sessionStorage.getItem(this.key(job.spec) + suffix)));
+ }
+ private discardConfirmedCancelled(id: string) {
+  const job = this.jobs.get(id); if (!job) return;
+  const row = this.rows.find(r => r.id === id);
+  window.sessionStorage.setItem(`${this.key(job.spec)}:outcome`, 'discarded');
+  window.sessionStorage.removeItem(`${this.key(job.spec)}:file`);
+  this.pending = this.pending.filter(v => v !== id);
+  this.jobs.delete(id); this.rows = this.rows.filter(r => r.id !== id);
+  const detach = job.detach; const unsubscribe = job.unsubscribe; job.detach = undefined; job.unsubscribe = undefined;
+  unsubscribe?.();
+  detach?.();
+  for (const fn of this.listeners) fn();
+  if (row) this.onChange?.({ ...row, phase: 'cancelled', discarded: true, error: undefined, progress: undefined });
  }
  discardUnstarted(id: string) {
   const job = this.jobs.get(id);
@@ -335,6 +356,9 @@ export class FileUploadQueue {
   const current = () => this.attached && epoch === this.epoch && !job.cancelled;
   try {
    this.publish(id, { phase: 'preparing', error: undefined });
+   const trackPosterRejection = this.discardOnCancel && job.spec.kind === 'POSTER' && job.spec.owner.type === 'PROJECT';
+   const outcomeKey = `${this.key(job.spec)}:outcome`;
+   if (trackPosterRejection && window.sessionStorage.getItem(outcomeKey) === 'rejected-before-creation') window.sessionStorage.removeItem(outcomeKey);
    await this.initialize(job);
    if (!current()) return;
    const task = job.task!;
@@ -387,7 +411,7 @@ export class FileUploadQueue {
     if (!file) throw new Error('동일한 원본 파일을 다시 선택해 주세요.');
     const completion = await task.transfer(run, [job.spec.owner, file, job.spec.kind, progress => {
      if (current()) this.publish(id, { progress, phase: progress.phase === 'ready' ? 'verifying' : progress.phase ?? 'uploading' });
-    }, { ...(saved ? { resume: sessionOf(saved) } : {}), ...(job.spec.binding ? { submissionItem: { id: job.spec.binding.id, clientToken: job.spec.binding.clientToken } } : {}) }], session => ({ session, originalName: file.name, totalBytes: file.size }), id);
+    }, { ...(saved ? { resume: sessionOf(saved) } : {}), ...(job.spec.binding ? { submissionItem: { id: job.spec.binding.id, clientToken: job.spec.binding.clientToken } } : {}), ...(job.spec.kind === 'POSTER' && job.spec.owner.type !== 'EXHIBITION' && job.spec.expectedPosterAssetId !== undefined ? { expectedPosterAssetId: job.spec.expectedPosterAssetId } : {}) }], session => ({ session, originalName: file.name, totalBytes: file.size }), id, trackPosterRejection ? () => window.sessionStorage.setItem(outcomeKey, 'rejected-before-creation') : undefined);
     if (!current() || !task.isCurrentRun(run.token)) return;
     if (completion.status !== 'READY') {
      observe(completion.status);

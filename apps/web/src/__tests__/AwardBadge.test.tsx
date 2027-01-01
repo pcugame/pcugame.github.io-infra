@@ -54,6 +54,19 @@ it.each(laurelIcons)('renders the saved $key color without inferring it from the
   expect(screen.getByText('특별상')).toBeTruthy();
 });
 
+it('keeps two awards outside the temporary poster image while preserving the i tooltip', () => {
+  const awards: Award[] = [
+    { id: 1, name: '대상', sortOrder: 0, builtinKey: 'medal', assetId: null },
+    { id: 2, name: '최우수상', sortOrder: 1, builtinKey: 'trophy', assetId: null },
+  ];
+  const { container } = render(<ProjectCard year={2026} project={{ slug: 'temp', title: '작품', members: [], awards, poster: { original: { url: '/poster.png' }, renditions: [], isTemporaryPoster: true } }} />);
+  const awardsGroup = screen.getByRole('group', { name: '수상 내역' });
+  expect(awardsGroup.closest('.archive-card__image')).toBeNull();
+  expect(awardsGroup.parentElement?.classList.contains('archive-card__body')).toBe(true);
+  expect(awardsGroup.textContent).toBe('대상최우수상');
+  expect(container.querySelector('.archive-card__image .temp-poster-info')).toBeTruthy();
+});
+
 it('uses the highest award custom color on the card and each award own color on its laurel', () => {
   const awards: Award[] = [
     { id: 2, name: '특별상', sortOrder: 1, displayRank: 2, builtinKey: 'laurel-gold', assetId: null, color: '#00AA88' },

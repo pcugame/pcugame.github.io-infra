@@ -560,3 +560,66 @@ it('studio displays a completed recovered file once when it is already in stored
  expect(screen.getByRole('tab', { name: /^동영상/ }).textContent).toBe('동영상1');
  expect(api.uploadDirectAssetFile).not.toHaveBeenCalled();
 });
+
+const posterProject = { ...project, posterAssetId: 21 };
+
+it('captures expectedPosterAssetId as null at selection for an ordinary poster', async () => {
+	api.uploadDirectAssetFile.mockResolvedValue({ status: 'READY', sessionId: 'poster' });
+	setup();
+	drop([file('new-poster.png')], true);
+	apply();
+	await waitFor(() => expect(api.uploadDirectAssetFile).toHaveBeenCalledOnce());
+	const options = api.uploadDirectAssetFile.mock.calls[0]![4] as Record<string, unknown>;
+	expect('expectedPosterAssetId' in options).toBe(true);
+	expect(options.expectedPosterAssetId).toBeNull();
+});
+
+it('keeps the selection-time null expectedPosterAssetId on retry after refresh shows a student poster pointer', async () => {
+	api.uploadDirectAssetFile.mockRejectedValueOnce(new Error('전송 실패')).mockResolvedValueOnce({ status: 'READY', sessionId: 'poster-retry' });
+	const { client, rerender } = setup();
+	drop([file('new-poster.png')], true);
+	apply();
+	await screen.findByRole('button', { name: /재시도$/ });
+	await waitFor(() => expect(screen.getByTestId('applying').textContent).toBe('false'));
+	rerender(<QueryClientProvider client={client}>
+		<AdminProjectUploadProvider project={posterProject} projectId={7} limits={limits} canEditContent>
+			<ApplyControl />
+			<AdminProjectPosterUpload project={posterProject} canEditContent />
+			<AdminProjectAssetManager canEditContent /><AdminProjectUploadProgress />
+		</AdminProjectUploadProvider>
+	</QueryClientProvider>);
+	apply();
+	await waitFor(() => expect(api.uploadDirectAssetFile).toHaveBeenCalledTimes(2));
+	expect(api.uploadDirectAssetFile.mock.calls[1]![4]).toMatchObject({ expectedPosterAssetId: null });
+});
+
+it('sends the observed existing poster asset id when replacing an existing poster', async () => {
+	api.uploadDirectAssetFile.mockResolvedValue({ status: 'READY', sessionId: 'poster-replacement' });
+	setup(true, posterProject);
+	drop([file('replacement-poster.png')], true);
+	apply();
+	await waitFor(() => expect(api.uploadDirectAssetFile).toHaveBeenCalledOnce());
+	expect(api.uploadDirectAssetFile.mock.calls[0]![4]).toMatchObject({ expectedPosterAssetId: 21 });
+});
+
+it('always requests an empty poster slot for a generated poster filename', async () => {
+	api.uploadDirectAssetFile.mockResolvedValue({ status: 'READY', sessionId: 'generated-poster' });
+	setup(true, posterProject);
+	drop([file('pcu-temporary-7-0123456789abcdef-v2.png')], true);
+	apply();
+	await waitFor(() => expect(api.uploadDirectAssetFile).toHaveBeenCalledOnce());
+	expect(api.uploadDirectAssetFile.mock.calls[0]![1].name).toBe('pcu-temporary-7-0123456789abcdef-v2.png');
+	expect(api.uploadDirectAssetFile.mock.calls[0]![4]).toMatchObject({ expectedPosterAssetId: null });
+});
+
+it('rejects a new poster selection when canUploadPoster is false without disrupting unrelated files', async () => {
+	api.uploadDirectAssetFile.mockResolvedValue({ status: 'READY', sessionId: 'unrelated' });
+	setup(true, { ...project, canUploadPoster: false });
+	drop([file('screenshot.png')]);
+	drop([file('new-poster.png')], true);
+	expect(screen.getByTestId('dirty').textContent).toBe('true');
+	apply();
+	await waitFor(() => expect(api.uploadDirectAssetFile).toHaveBeenCalledOnce());
+	expect(api.uploadDirectAssetFile.mock.calls[0]![2]).toBe('IMAGE');
+	expect(api.uploadDirectAssetFile.mock.calls.some((call) => call[2] === 'POSTER')).toBe(false);
+});

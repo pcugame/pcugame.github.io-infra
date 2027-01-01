@@ -3,6 +3,8 @@ import { Button, DialogFrame } from '../../ui';
 import type { ResponsiveImage as ImageData } from '@pcu/contracts';
 import { ResponsiveImage } from '../../common';
 import { isPdf } from '../../../lib/upload/project-files';
+import { isTemporaryPosterName } from '@pcu/contracts';
+import { TemporaryPosterInfo } from '../TemporaryPosterInfo';
 
 function PosterPlaceholder({ hidden = false }: { hidden?: boolean }) {
 	return (
@@ -15,7 +17,7 @@ function PosterPlaceholder({ hidden = false }: { hidden?: boolean }) {
 	);
 }
 
-function LocalPosterPreview({ file, title }: { file: File; title: string }) {
+function LocalPosterPreview({ file, title, isTemporary = false }: { file: File; title: string; isTemporary?: boolean }) {
 	const image = useRef<HTMLImageElement>(null);
 	const [loadedFile, setLoadedFile] = useState<File | null>(null);
 	useEffect(() => {
@@ -36,6 +38,7 @@ function LocalPosterPreview({ file, title }: { file: File; title: string }) {
 				onLoad={() => setLoadedFile(file)}
 				onError={() => setLoadedFile(null)}
 			/>
+			{loaded && isTemporary && <TemporaryPosterInfo />}
 		</div>
 	);
 }
@@ -52,7 +55,8 @@ function PosterImage({
 	const [loadedImage, setLoadedImage] = useState<string | null>(null);
 	const identity = image ? JSON.stringify(image) : null;
 	const loaded = !localFile && identity !== null && loadedImage === identity;
-	if (localFile && !isPdf(localFile)) return <LocalPosterPreview file={localFile} title={title} />;
+	const isTemporary = localFile ? isTemporaryPosterName(localFile.name) : Boolean(image?.isTemporaryPoster);
+	if (localFile && !isPdf(localFile)) return <LocalPosterPreview file={localFile} title={title} isTemporary={isTemporary} />;
 	return (
 		<div className="admin-project-edit-poster__preview">
 			<PosterPlaceholder hidden={loaded} />
@@ -69,6 +73,7 @@ function PosterImage({
 					onError={() => setLoadedImage(null)}
 				/>
 			)}
+			{isTemporary && loaded && !localFile && <TemporaryPosterInfo />}
 		</div>
 	);
 }

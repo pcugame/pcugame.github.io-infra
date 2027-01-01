@@ -1,5 +1,5 @@
 import { serializeAwards, type AwardLink } from '../../awards/serialization.js';
-import { publicationReadiness } from '@pcu/contracts';
+import { isTemporaryPosterName, publicationReadiness } from '@pcu/contracts';
 import { videoPlaybackFields, type PlaybackJobView } from '../../../shared/video-playbacks.js';
 import { projectRequiredAssets, type RequiredAssetsSource } from '../../../shared/project-required-assets.js';
 import { effectiveProjectExternalLinks } from '../../../shared/project-external-links.js';
@@ -55,6 +55,8 @@ function playbackStatusFor(asset: SerializableAsset): 'PENDING' | 'READY' | 'FAI
 
 function imageSourceFor(asset: {
 	id?: number;
+	kind?: string;
+	originalName?: string;
 	representations?: SerializableRepresentation[];
 }) {
 	const original = asset.representations?.find((candidate) => candidate.role === 'ORIGINAL');
@@ -121,12 +123,13 @@ export function createProjectSerializer(
 	function serializeImage(asset: Parameters<typeof imageSourceFor>[0]) {
 		const original = asset.representations?.find((candidate) => candidate.role === 'ORIGINAL');
   if (original?.state === 'READY' && asset.id !== undefined && (!publicDelivery || original.bucket !== publicDelivery.publicBucket)) {
-   return { original: { url: canonicalProtectedAssetUrl(base, asset.id, 'original'), ...(original.width != null ? { width: original.width } : {}), ...(original.height != null ? { height: original.height } : {}) }, renditions: [] };
+   return { ...(asset.kind === 'POSTER' && isTemporaryPosterName(asset.originalName) ? { isTemporaryPoster: true as const } : {}), original: { url: canonicalProtectedAssetUrl(base, asset.id, 'original'), ...(original.width != null ? { width: original.width } : {}), ...(original.height != null ? { height: original.height } : {}) }, renditions: [] };
   }
 		if (!publicDelivery || !original || original.state !== 'READY' || original.bucket !== publicDelivery.publicBucket) {
 			throw new Error(`Asset ${asset.id ?? 'unknown'} has no READY public ORIGINAL representation`);
 		}
 		return {
+			...(asset.kind === 'POSTER' && isTemporaryPosterName(asset.originalName) ? { isTemporaryPoster: true as const } : {}),
 			original: {
 				url: publicObjectUrl(publicDelivery.publicAssetOrigin, original.objectKey),
 				...(original.width != null ? { width: original.width } : {}),

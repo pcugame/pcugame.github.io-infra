@@ -147,6 +147,9 @@ export function createAssetUploadService(deps: {
 	}
 	async function createSession(actor: { id: number; role: string }, body: DirectAssetUploadCreateRequest) {
 		const { owner, kind } = body;
+		if (body.expectedPosterAssetId !== undefined && (owner.type !== 'PROJECT' || kind !== 'POSTER')) {
+			throw badRequest('포스터 자산 ID는 프로젝트 포스터 업로드에만 사용할 수 있습니다.');
+		}
 		await authorizeOwnerWrite(actor, owner);
 		if (owner.type === 'EXHIBITION') {
 			if ((kind !== 'IMAGE' && kind !== 'POSTER') || body.submissionItem) throw badRequest('Invalid exhibition upload');
@@ -177,6 +180,7 @@ export function createAssetUploadService(deps: {
 					sourceIdentityBlockSizeBytes: identity.blockSizeBytes,
 					sourceIdentityBlockDigests: body.sourceIdentityBlockDigests,
 					submissionItem: body.submissionItem ? { id: body.submissionItem.id, clientToken: body.submissionItem.clientToken } : null,
+					...(body.expectedPosterAssetId !== undefined ? { expectedPosterAssetId: body.expectedPosterAssetId } : {}),
 				})).digest('hex'),
 				voteId: body.voteId ?? null,
 				projectId: owner.type === 'PROJECT' ? owner.id : null,
@@ -192,6 +196,7 @@ export function createAssetUploadService(deps: {
 				sourceIdentityBlockSizeBytes: identity.blockSizeBytes,
 				sourceIdentityBlockManifest: encodePersistedSourceIdentityManifest(identity.manifest),
 				expiresAt: new Date(deps.clock.now().getTime() + deps.config.sessionTtlMs),
+				...(body.expectedPosterAssetId !== undefined ? { expectedPosterAssetId: body.expectedPosterAssetId } : {}),
 				submissionItemId: body.submissionItem?.id ?? null,
 				...(body.submissionItem ? { submissionClientToken: body.submissionItem.clientToken } : {}),
 			});

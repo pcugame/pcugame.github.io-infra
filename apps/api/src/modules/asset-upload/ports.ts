@@ -82,6 +82,7 @@ export interface AssetUploadRepository {
 	createAllocating(input: Omit<AssetUploadSessionRecord, 'buildReviews' | 'state' | 'uploadId' | 'completionLeaseToken' | 'completionLeaseUntil' | 'completionResult' | 'validationLeaseToken' | 'validationLeaseUntil' | 'validationAttemptCount' | 'expectedTargetAssetId' | 'expectedTargetAssetUpdatedAt' | 'resultAssetId' | 'resultRepresentationId' | 'submissionItemId' | 'project' | 'exhibition'> & {
 		submissionItemId?: string | null;
 		submissionClientToken?: string;
+		expectedPosterAssetId?: number | null;
 		/** Request actor role for the transaction-local project policy recheck. */
 		actorRole?: string;
 	}): Promise<AssetUploadSessionRecord>;

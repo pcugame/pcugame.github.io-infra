@@ -9,8 +9,9 @@ import { queueMultipartAbortTask } from '../multipart-abort/repository.js';
 import type { AssetUploadRepository, AssetUploadSessionRecord, DirectAssetUploadOwner } from './ports.js';
 import { WorkerGenerationFencedError } from '../upload-lifecycle/worker-errors.js';
 import { countReservedProjectVideos, getProjectVideos, MAX_PROJECT_VIDEOS, normalizeProjectVideoOrder } from '../assets/video-order.js';
-import { conflict, idempotencyConflict } from '../../shared/errors.js';
+import { conflict, idempotencyConflict, posterPreconditionFailed } from '../../shared/errors.js';
 import { assertProjectUploadWriteAccessInTransaction } from '../admin/project-access.service.js';
+import { isTemporaryPosterName } from '@pcu/contracts';
 import type { Actor } from '../../application/http-input.js';
 
 function asRecord(value: unknown): AssetUploadSessionRecord {
@@ -68,7 +69,7 @@ export function createAssetUploadRepository(client: PrismaClient, options: { bui
 	return {
 		async createAllocating(input) {
 			return withAssetMutationTransaction(client, async (tx) => {
-				let { submissionClientToken, actorRole, ...sessionInput } = input;
+				let { submissionClientToken, actorRole, expectedPosterAssetId, ...sessionInput } = input;
 				async function existingCreation() {
 					if (!input.clientUploadId) return null;
 					const existing = await tx.assetUploadSession.findUnique({
@@ -89,7 +90,23 @@ export function createAssetUploadRepository(client: PrismaClient, options: { bui
 					}, input.projectId);
 					const existing = await existingCreation();
 					if (existing) return existing;
+     if (input.kind === 'POSTER') {
+      const currentPosterId = (await tx.project.findUniqueOrThrow({ where: { id: input.projectId }, select: { posterAssetId: true } })).posterAssetId;
+      const isFixedTempFilename = isTemporaryPosterName(input.originalName);
+      const guardedExpectedPosterAssetId = isFixedTempFilename ? null : expectedPosterAssetId;
+      if (guardedExpectedPosterAssetId !== undefined && currentPosterId !== guardedExpectedPosterAssetId) {
+       throw posterPreconditionFailed('업로드 준비 이후 포스터가 변경되었습니다. 프로젝트를 새로고침한 뒤 다시 시도하세요.');
+      }
+      const activePoster = await tx.assetUploadSession.findFirst({
+       where: { projectId: input.projectId, kind: 'POSTER', state: { in: ['ALLOCATING', 'UPLOADING', 'COMPLETING', 'VERIFYING', 'AWAITING_REVIEW'] } },
+       select: { id: true },
+      });
+      if (activePoster) throw posterPreconditionFailed('포스터 파일 처리가 진행 중입니다. 완료 후 다시 시도하세요.');
+     }
      const submission = await tx.projectSubmission.findUnique({ where: { projectId: input.projectId } });
+     if (input.kind === 'POSTER' && submission?.state === 'PENDING' && submission.actorId !== input.userId) {
+      throw posterPreconditionFailed('제출을 시작한 학생에게 파일을 전달하세요. 해당 학생이 작품 수정 화면에서 등록할 수 있습니다.');
+     }
      if (submission?.state === 'FINALIZING') throw conflict('파일 배치 작업이 진행 중입니다. 완료 후 다시 시도하세요.');
      if (submission?.state === 'PENDING') {
       if (!input.submissionItemId && !submissionClientToken) {

@@ -556,22 +556,7 @@
   height: auto;
 }
 
-/* Keep poster awards clear of the zoom control and media navigation. */
-.modal-visual__frame > .project-awards {
-  position: absolute;
-  right: .75rem;
-  bottom: .75rem;
-  left: .75rem;
-  justify-content: flex-end;
-  gap: .3rem;
-  margin: 0;
-  pointer-events: none;
-}
-.modal-visual__frame > .project-awards .project-award {
-  padding: .25rem .45rem;
-  font-size: .75rem;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
-}
+/* Awards are rendered once in the accessible detail/metadata section below the visual, never overlaid on the poster. */
 /* Paint the award frame above positioned poster media, including on touch screens. */
 .modal-visual[data-award-tone]::after {
   content: '';
@@ -582,8 +567,4 @@
   border: 3px solid var(--award-border);
   border-radius: inherit;
   pointer-events: none;
-}
-.modal-visual__frame:has(> .project-awards) .modal-visual__zoom {
-  top: .75rem;
-  bottom: auto;
 }

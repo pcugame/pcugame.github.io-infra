@@ -55,7 +55,8 @@ export type ApiErrorCode =
 	| 'INTERNAL_ERROR'
 	| 'SIZE_MISMATCH'
 	| 'IDEMPOTENCY_CONFLICT'
-	| 'OPERATION_IN_PROGRESS';
+	| 'OPERATION_IN_PROGRESS'
+	| 'POSTER_PRECONDITION_FAILED';
 
 /** POST /api/auth/logout - response */
 export type LogoutResponse = { message: string };

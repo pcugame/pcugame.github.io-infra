@@ -136,6 +136,7 @@ export type AdminProjectDetail = {
 	posterAssetId?: number;
 	poster?: ResponsiveImage;
 	canEditWebglDisplay?: boolean;
+	canUploadPoster?: boolean;
 	webglDisplayMode?: 'auto' | 'manual' | 'legacy';
 	webglDisplayWidth?: number | null;
 	webglDisplayHeight?: number | null;

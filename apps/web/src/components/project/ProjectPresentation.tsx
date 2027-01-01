@@ -11,6 +11,7 @@ import { LoadingSpinner, ResponsiveImage } from '../common';
 import { ProjectPublicMeta } from './ProjectPublicMeta';
 import { ProjectVideo } from './ProjectVideo';
 import { ProjectActions } from './ProjectActions';
+import { TemporaryPosterInfo } from './TemporaryPosterInfo';
 import { ProjectAttachments } from './ProjectAttachments';
 import { getVideoLabel } from '../../lib/video-label';
 
@@ -147,7 +148,9 @@ export function ProjectPresentation({ project, isLoading, onClose, inline = fals
 											decoding="async"
 										/>
 									)}
-									{current.type === 'poster' && <ProjectAwards awards={project.awards} />}
+									{current.type === 'poster' && current.image?.isTemporaryPoster && (
+										<TemporaryPosterInfo />
+									)}
 									{/* 사진/포스터일 때 확대 버튼 */}
 									{isImageType && (
 										<button type="button"
@@ -242,7 +245,7 @@ export function ProjectPresentation({ project, isLoading, onClose, inline = fals
 						<div className="modal-body">
 							{inline ? <h2 className="modal-title">{project.title}</h2> : <DialogTitle asChild><h1 className="modal-title">{project.title}</h1></DialogTitle>}
 
-							{current?.type !== 'poster' && <ProjectAwards awards={project.awards} />}
+							<ProjectAwards awards={project.awards} />
 
 							<ProjectPublicMeta githubUrl={project.githubUrl} externalLinks={project.externalLinks} platforms={project.platforms} hardwareRequirements={project.hardwareRequirements} />
 
@@ -294,6 +297,7 @@ export function ProjectPresentation({ project, isLoading, onClose, inline = fals
 							<line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
 						</svg>
 					</button>
+					{lightboxImage.isTemporaryPoster && <TemporaryPosterInfo />}
 					<img
 						src={lightboxImage.original.url}
 						alt="확대 이미지"

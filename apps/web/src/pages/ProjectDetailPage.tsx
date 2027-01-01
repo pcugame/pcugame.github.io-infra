@@ -7,6 +7,7 @@ import { queryKeys } from '../lib/query';
 import { LoadingSpinner, ErrorMessage, ResponsiveImage } from '../components/common';
 import { ProjectActions, ProjectAttachments, ProjectPublicMeta, ProjectVideo } from '../components/project';
 import { getVideoLabel } from '../lib/video-label';
+import { TemporaryPosterInfo } from '../components/project/TemporaryPosterInfo';
 
 export default function ProjectDetailPage() {
  const viewerKey = useViewerKey();
@@ -87,6 +88,7 @@ export default function ProjectDetailPage() {
             sizes="(max-width: 768px) 100vw, 960px"
             decoding="async"
           />
+          {project.poster?.isTemporaryPoster && <TemporaryPosterInfo />}
         </section>
       )}
 

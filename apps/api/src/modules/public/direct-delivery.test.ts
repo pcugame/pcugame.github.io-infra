@@ -25,6 +25,17 @@ describe('public direct delivery', () => {
 		});
 	});
 
+	it('marks only a matching temporary POSTER as a temporary poster', async () => {
+		const temporaryName = 'pcu-temporary-42-0123456789abcdef-v2.png';
+		const base = { representations: [{ role: 'ORIGINAL', state: 'READY', bucket: 'public', objectKey: 'images/poster/original.webp', width: 1200, height: 800 }] };
+		const options = { publicAssetOrigin: 'https://assets.example.test', publicBucket: 'public' };
+		const expected = { original: { url: 'https://assets.example.test/images/poster/original.webp', width: 1200, height: 800 }, renditions: [] };
+
+		await expect(serializePublicImage({ ...base, kind: 'POSTER', originalName: temporaryName }, options)).resolves.toEqual({ isTemporaryPoster: true, ...expected });
+		await expect(serializePublicImage({ ...base, kind: 'IMAGE', originalName: temporaryName }, options)).resolves.toEqual(expected);
+		await expect(serializePublicImage({ ...base, kind: 'POSTER', originalName: 'poster.png' }, options)).resolves.toEqual(expected);
+	});
+
 	it('fails closed when a canonical representation set is malformed', async () => {
 		const image = await serializePublicImage({
 			representations: [{ role: 'ORIGINAL', state: 'FAILED', bucket: 'public', objectKey: 'images/failed.webp' }],

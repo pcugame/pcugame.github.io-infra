@@ -104,6 +104,7 @@ export interface ProjectListRecord extends RequiredAssetsSource {
 export interface ProjectDetailRecord extends SerializableProject {
 	creatorId: number;
 	changeRequestDraft?: { id: string } | null;
+	submission?: { actorId: number; state: string } | null;
 }
 
 export interface ActiveUploadCleanup {
