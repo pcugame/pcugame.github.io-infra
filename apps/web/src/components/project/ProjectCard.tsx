@@ -48,13 +48,13 @@ export function ProjectCard({ project, onSelect, localPoster }: Props) {
           </div>
         )}
         {isTemporary && <TemporaryPosterInfo variant="card" />}
+      </div>
+      <div className="archive-card__body">
         {Boolean(project.awards?.length) && (
           <span className="archive-card__awards" role="group" aria-label="수상 내역">
             {orderedAwards(project.awards).map(award => <AwardBadge key={award.id} award={award} />)}
           </span>
         )}
-      </div>
-      <div className="archive-card__body">
         <div className="archive-card__title-wrap">
           <h3 className="archive-card__title">{project.title}</h3>
         </div>

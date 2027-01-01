@@ -16,7 +16,7 @@ import { LinearUploadContext } from '../lib/upload/linearPresentation';
 import * as fileIdentity from '../lib/file-identity';
 import { getClientUploadLimits } from '../lib/upload-limits';
 import * as uploadApi from '../lib/api/game-upload';
-import { AdminProjectUploadProvider, AdminProjectAssetManager, AdminProjectUploadProgress, useAdminProjectUploadQueue } from '../features/admin/projects/AdminProjectAssetManager';
+import { AdminProjectUploadProvider, AdminProjectAssetManager, AdminProjectPosterUpload, AdminProjectUploadProgress, useAdminProjectUploadQueue } from '../features/admin/projects/AdminProjectAssetManager';
 
 // The suite supplies JSON/storage fixtures through fetch; real XHR is exercised by uploadPartProgress and the browser harness.
 vi.mock('../lib/api/upload-part-transport', async () => {
@@ -40,7 +40,7 @@ afterEach(() => {
 function network(kind: DirectAssetUploadKind, owner: DirectAssetUploadOwner = { type: 'PROJECT', id: 7 }) {
 	const sessions = new Map<string, DirectAssetUploadStatus>();
 	const identities = new Map<string, DirectAssetUploadStatus>();
-	const createRequests: { owner: DirectAssetUploadOwner; kind: DirectAssetUploadKind; clientUploadId: string; originalName: string }[] = [];
+	const createRequests: { owner: DirectAssetUploadOwner; kind: DirectAssetUploadKind; clientUploadId: string; originalName: string; expectedPosterAssetId?: number | null }[] = [];
 	const dispatchedRecords: unknown[] = [];
 	const creates: { session: DirectAssetUploadStatus; response: ReturnType<typeof deferred<Response>> }[] = [];
 	const statuses: { id: string; response: ReturnType<typeof deferred<Response>> }[] = [];
@@ -58,7 +58,7 @@ function network(kind: DirectAssetUploadKind, owner: DirectAssetUploadOwner = { 
 				.map(key => JSON.parse(sessionStorage.getItem(key)!)).find(record => record.request?.clientUploadId === body.clientUploadId));
 			if (controls.rejectCreate || controls.rejectName === body.originalName) {
 				const response = deferred<Response>();
-				const rejection = new Response(JSON.stringify({ ok: false, error: { code: controls.rejectCode, message: 'Invalid upload size' } }), { status: controls.rejectCode === 'ERROR' ? 400 : 409 });
+				const rejection = new Response(JSON.stringify({ ok: false, error: { code: controls.rejectCode, message: 'Invalid upload size' } }), { status: controls.rejectCode === 'POSTER_PRECONDITION_FAILED' ? 409 : 400 });
 				if (controls.holdRejection) { rejections.push({ response, rejection }); return response.promise; }
 				return rejection;
 			}
@@ -639,14 +639,151 @@ it.each(['resume', 'cancel'] as const)('recovers voting poster creation through 
 	expect(net.creates).toHaveLength(1);
 });
 
+const RESERVED_POSTER_NAME = 'pcu-temporary-7-0123456789abcdef-v2.png';
 const project: AdminProjectDetail = { id: 7, title: 'Project', slug: 'project', year: 2026, platforms: [], isIncomplete: false, video: null, videos: [], status: 'PUBLISHED', sortOrder: 0, members: [], assets: [], visibility: 'PUBLIC', exhibitionVisibility: 'PUBLIC', canChangeVisibility: false };
+function renderQueue() {
+	return render(<QueryClientProvider client={client()}><AdminProjectUploadProvider project={project} projectId={7} limits={getClientUploadLimits('ADMIN')} canEditContent><AdminProjectPosterUpload project={project} canEditContent /><AdminProjectAssetManager canEditContent /><QueueControls /></AdminProjectUploadProvider></QueryClientProvider>);
+}
+function dropPoster(name: string, content: string) {
+	fireEvent.drop(screen.getByRole('button', { name: '포스터 파일 선택' }).parentElement!, { dataTransfer: { files: [new File([content], name, { type: 'image/png' })], types: ['Files'] } });
+	fireEvent.click(screen.getByRole('button', { name: '적용' }));
+}
 function QueueControls() {
-	const queue = useAdminProjectUploadQueue(); const [visible, setVisible] = useState(true);
-	return <><button onClick={() => void queue.applyChanges().catch(() => undefined)}>적용</button>
+	const queue = useAdminProjectUploadQueue(); const [visible, setVisible] = useState(true); const [applyResult, setApplyResult] = useState('idle');
+	const apply = async () => { setApplyResult('pending'); try { await queue.applyChanges(); setApplyResult('resolved'); } catch (error) { setApplyResult(`rejected:${error instanceof Error ? error.message : String(error)}`); } };
+	return <><button onClick={() => void apply()}>적용</button>
+		<button onClick={queue.cancelAll}>전체 취소</button>
+		{queue.entries.map(entry => <button key={entry.id} data-testid={`cancel-entry-${entry.file.name}`} onClick={() => queue.cancel(entry.id)}>{entry.file.name} 항목 취소</button>)}
 		<button onClick={() => setVisible(value => !value)}>화면 전환</button>
 		<output data-testid="queue">{queue.entries.map(entry => `${entry.file.name}:${entry.status}`).join(',')}</output>
+		<span data-testid="apply-result">{applyResult}</span><span data-testid="dirty">{String(queue.hasChanges)}</span><span data-testid="count">{queue.entries.length}</span>
 		{visible && <AdminProjectUploadProgress />}</>;
 }
+it.each(['none', 'before-cancel', 'after-cancel'] as const)('admin poster queue: definitive POSTER_PRECONDITION_FAILED 409 leaves no creation and replacement uses a fresh id (reload=%s)', async reload => {
+	const net = network('POSTER'); net.controls.rejectName = RESERVED_POSTER_NAME; net.controls.rejectCode = 'POSTER_PRECONDITION_FAILED'; net.controls.holdCreate = false; net.controls.holdComplete = false;
+	let view = renderQueue();
+	dropPoster(RESERVED_POSTER_NAME, 'reserved');
+	await screen.findByRole('alert');
+	expect(net.createRequests).toHaveLength(1);
+	expect(net.createRequests[0]).toMatchObject({ owner: { type: 'PROJECT', id: 7 }, kind: 'POSTER', expectedPosterAssetId: null, originalName: RESERVED_POSTER_NAME });
+	expect(Object.keys(sessionStorage).filter(key => key.endsWith(':creation'))).toEqual([]);
+	const reloadQueue = async () => {
+		view.unmount(); resetDirectUploadTasksForTests(); view = renderQueue();
+		// Await hydration of the restored :file metadata before acting on the reloaded entry.
+		if (reload === 'before-cancel') await waitFor(() => expect(screen.getByTestId('queue').textContent).toContain(RESERVED_POSTER_NAME));
+	};
+	const cancelAll = async () => {
+		fireEvent.click(screen.getByRole('button', { name: '전체 취소' }));
+		await waitFor(() => {
+			expect(Object.keys(sessionStorage).filter(key => key.endsWith(':creation'))).toEqual([]);
+			expect(screen.getByTestId('queue').textContent).not.toContain(`${RESERVED_POSTER_NAME}:pending`);
+			expect(screen.getByTestId('queue').textContent).not.toContain(`${RESERVED_POSTER_NAME}:active`);
+			expect(screen.getByTestId('queue').textContent).not.toContain(`${RESERVED_POSTER_NAME}:uploading`);
+		});
+		expect(net.createRequests).toHaveLength(1); expect(net.deletes).toHaveLength(0); expect(net.sessions.size).toBe(0);
+	};
+	if (reload === 'before-cancel') { await reloadQueue(); await cancelAll(); }
+	else { await cancelAll(); if (reload === 'after-cancel') await reloadQueue(); }
+	dropPoster('fresh.png', 'fresh');
+	await waitFor(() => expect(screen.getByTestId('queue').textContent).toContain('fresh.png:done'));
+	expect(net.createRequests).toHaveLength(2);
+	expect(net.createRequests.filter(request => request.originalName === RESERVED_POSTER_NAME)).toHaveLength(1);
+	expect(net.createRequests[1]!.originalName).toBe('fresh.png');
+	expect(net.createRequests[1]!.clientUploadId).not.toBe(net.createRequests[0]!.clientUploadId);
+	expect(net.deletes).toHaveLength(0);
+	await waitFor(() => expect(screen.getByTestId('apply-result').textContent).toBe('resolved'));
+	await waitFor(() => expect(screen.getByTestId('dirty').textContent).toBe('false'));
+	expect(Object.keys(sessionStorage).filter(key => key.endsWith(':file') && JSON.parse(sessionStorage.getItem(key)!).name === RESERVED_POSTER_NAME)).toEqual([]);
+	for (const useFileFallback of [false, true]) {
+		view.unmount();
+		resetDirectUploadTasksForTests();
+		if (useFileFallback) {
+			for (const key of Object.keys(sessionStorage).filter(key => key.startsWith('pcu.edit-upload-files:'))) sessionStorage.removeItem(key);
+		}
+		view = renderQueue();
+		expect(screen.getByTestId('queue').textContent).not.toContain(RESERVED_POSTER_NAME);
+		expect(screen.getByTestId('dirty').textContent).toBe('false');
+		expect(net.createRequests).toHaveLength(2);
+		expect(net.deletes).toHaveLength(0);
+	}
+});
+
+it('admin poster queue: definitive 400 VALIDATION_ERROR is retired by per-file queue.cancel without a delete', async () => {
+	const net = network('POSTER'); net.controls.rejectName = 'bad.png'; net.controls.rejectCode = 'VALIDATION_ERROR'; net.controls.holdCreate = false; net.controls.holdComplete = false;
+	renderQueue();
+	dropPoster('bad.png', 'bad');
+	await screen.findByRole('alert');
+	expect(net.createRequests).toHaveLength(1);
+	fireEvent.click(screen.getByRole('button', { name: 'bad.png 항목 취소' }));
+	await waitFor(() => {
+		expect(Object.keys(sessionStorage).filter(key => key.endsWith(':creation'))).toEqual([]);
+		expect(screen.getByTestId('queue').textContent).not.toContain('bad.png:pending');
+		expect(screen.getByTestId('queue').textContent).not.toContain('bad.png:active');
+		expect(screen.getByTestId('queue').textContent).not.toContain('bad.png:uploading');
+	});
+	expect(net.deletes).toHaveLength(0); expect(net.sessions.size).toBe(0);
+	dropPoster('fresh.png', 'fresh');
+	await waitFor(() => expect(screen.getByTestId('queue').textContent).toContain('fresh.png:done'));
+	await waitFor(() => expect(screen.getByTestId('apply-result').textContent).toBe('resolved'));
+	expect(screen.getByTestId('dirty').textContent).toBe('false');
+	expect(net.createRequests).toHaveLength(2);
+	expect(net.createRequests[1]!.originalName).toBe('fresh.png');
+	expect(net.createRequests[1]!.clientUploadId).not.toBe(net.createRequests[0]!.clientUploadId);
+	expect(net.deletes).toHaveLength(0);
+});
+
+it('admin poster queue: cancelling a held allocated create is confirmed, retryable, dirty and recoverable after reload', async () => {
+	const net = network('POSTER'); net.controls.holdCreate = true; net.controls.holdComplete = false;
+	let view = renderQueue();
+	dropPoster('held.png', 'held');
+	await waitFor(() => expect(net.createRequests).toHaveLength(1));
+	const created = net.creates[0]!;
+	fireEvent.click(screen.getByRole('button', { name: '전체 취소' }));
+	created.response.resolve(json(created.session));
+	await waitFor(() => expect(net.deletes.map(entry => entry.id)).toEqual([created.session.sessionId]));
+	await waitFor(() => expect(screen.getByTestId('queue').textContent).toContain('held.png:cancelled'));
+	expect(net.sessions.get(created.session.sessionId)?.state).toBe('CANCELLED');
+	expect(screen.getByTestId('dirty').textContent).toBe('true');
+	expect(Object.keys(sessionStorage).filter(key => key.endsWith(':file') && JSON.parse(sessionStorage.getItem(key)!).name === 'held.png')).toHaveLength(1);
+	view.unmount(); resetDirectUploadTasksForTests(); view = renderQueue();
+	await waitFor(() => expect(screen.getByTestId('queue').textContent).toContain('held.png:cancelled'));
+	expect(screen.getByTestId('dirty').textContent).toBe('true');
+	net.controls.holdCreate = false;
+	const picker = screen.getByRole('button', { name: 'held.png 원본 선택' }).closest('[data-file-id]')!.querySelector('input[type=file]')!;
+	fireEvent.change(picker, { target: { files: [new File(['held'], 'held.png', { type: 'image/png' })] } });
+	await waitFor(() => expect(screen.getByTestId('queue').textContent).toContain('held.png:done'));
+	expect(net.createRequests).toHaveLength(2);
+	expect(net.createRequests[1]!.clientUploadId).not.toBe(net.createRequests[0]!.clientUploadId);
+	fireEvent.click(screen.getByRole('button', { name: '적용' }));
+	await waitFor(() => expect(screen.getByTestId('apply-result').textContent).toBe('resolved'));
+	expect(screen.getByTestId('dirty').textContent).toBe('false');
+});
+
+it('admin poster queue: ambiguous lost create is not replayed as fresh after definitive same-poster 409', async () => {
+	const net = network('POSTER'); net.controls.loseCreate = true; net.controls.failLookup = true; net.controls.hideCreation = true; net.controls.holdCreate = false;
+	renderQueue();
+	dropPoster('ambiguous.png', 'ambiguous');
+	await screen.findByRole('alert');
+	const first = net.createRequests[0]!;
+	expect(net.sessions.size).toBe(1);
+	net.controls.failLookup = false; net.controls.rejectCreate = true; net.controls.rejectCode = 'POSTER_PRECONDITION_FAILED';
+	fireEvent.click(screen.getByRole('button', { name: /재시도/ }));
+	await waitFor(() => expect(net.createRequests).toHaveLength(2));
+	await screen.findByRole('alert');
+	expect(net.createRequests[1]).toEqual(first);
+	expect(Object.keys(sessionStorage).filter(key => key.endsWith(':creation')).some(key => sessionStorage.getItem(key)!.includes(first.clientUploadId))).toBe(true);
+	expect(net.deletes).toHaveLength(0);
+	expect(screen.getByTestId('queue').textContent).not.toContain(':done');
+	// Recover the OBSERVED original session, then cancel via the real queue.
+	const originalSessionId = [...net.sessions.keys()][0]!;
+	net.controls.hideCreation = false; net.controls.rejectCreate = false;
+	fireEvent.click(screen.getByRole('button', { name: '전체 취소' }));
+	await waitFor(() => expect(net.deletes.map(entry => entry.id)).toEqual([originalSessionId]));
+	await waitFor(() => expect(net.sessions.get(originalSessionId)?.state).toBe('CANCELLED'));
+	expect(net.createRequests).toHaveLength(2);
+	expect(Object.keys(sessionStorage).filter(key => key.endsWith(':creation'))).toEqual([]);
+});
+
 it('keeps the real parent queue on B when a rejected A cancellation lookup arrives late', async () => {
 	const net = network('IMAGE'); net.controls.rejectName = 'first.png'; net.controls.holdRejection = true;
 	net.controls.holdLookup = true; net.controls.holdCreate = false; net.controls.holdComplete = true;

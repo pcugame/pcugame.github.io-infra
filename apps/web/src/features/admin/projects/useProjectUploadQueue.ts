@@ -3,6 +3,7 @@ import { FileUploadQueue } from '../../../lib/upload/fileUploadQueue';
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AdminProjectDetail } from '@pcu/contracts';
+import { isTemporaryPosterName } from '@pcu/contracts';
 import { adminAssetApi, adminProjectApi, publicApi } from '../../../lib/api';
 import { getProjectSubmitApi } from '../../../lib/api/project-submit';
 import { useMe } from '../../auth';
@@ -17,10 +18,12 @@ import {
 } from '../../../lib/upload/project-files';
 
 type Action =
+	| { type: 'forget'; id: number }
 	| { type: 'add'; entries: UploadEntry[] }
 	| { type: 'status'; id: number; status: UploadEntry['status']; file?: UploadEntry['file']; sizeKnown?: boolean; binding?: UploadEntry['binding'] }
 	| { type: 'choose'; id: number; kind: 'GAME' | 'WEBGL' | 'ATTACHMENT' };
 function reducer(entries: UploadEntry[], action: Action): UploadEntry[] {
+	if (action.type === 'forget') return entries.filter(entry => entry.id !== action.id);
 	if (action.type === 'add') return [...entries, ...action.entries];
 	return entries.map((entry) =>
 		entry.id !== action.id
@@ -47,11 +50,11 @@ export function useProjectUploadQueue(
 				.filter(storageKey => storageKey.startsWith(`pcu.file-upload:${user?.id ?? 'current-user'}:PROJECT:${projectId}:`) && storageKey.endsWith(':file'))
 				.map((storageKey, index) => {
 					const record = JSON.parse(window.sessionStorage.getItem(storageKey)!);
-					return { id: index + 1, uploadId: record.id, kind: record.kind, zone: record.kind === 'POSTER' ? 'poster' : 'files', status: 'pending', binding: record.binding, sizeKnown: record.size !== undefined,
+					return { id: index + 1, uploadId: record.id, kind: record.kind, zone: record.kind === 'POSTER' ? 'poster' : 'files', status: 'pending', binding: record.binding, expectedPosterAssetId: record.kind === 'POSTER' ? (record.expectedPosterAssetId ?? null) : undefined, sizeKnown: record.size !== undefined,
 						file: { name: record.name, size: record.size ?? 0, type: '' } } as UploadEntry;
 				});
 			if (!Array.isArray(saved) || saved.some(entry => !entry.uploadId || !Number.isSafeInteger(entry.id) || !entry.file?.name || !Number.isSafeInteger(entry.file.size))) return [];
-			return saved.map(entry => {
+			return saved.filter(entry => window.sessionStorage.getItem(`pcu.file-upload:${user?.id ?? 'current-user'}:PROJECT:${projectId}:${entry.kind}:${entry.uploadId}:outcome`) !== 'discarded').map(entry => {
 				const outcome = window.sessionStorage.getItem(`pcu.file-upload:${user?.id ?? 'current-user'}:PROJECT:${projectId}:${entry.kind}:${entry.uploadId}:outcome`);
 				return { ...entry, status: outcome === 'ready' ? 'done' as const : outcome === 'cancelled' ? 'cancelled' as const : entry.status === 'active' ? 'pending' as const : entry.status };
 			});
@@ -77,12 +80,13 @@ export function useProjectUploadQueue(
 	const refreshNeeded = useRef(false);
 
 	const submissionApi = getProjectSubmitApi(submissionMode(user?.role));
-	const uploads = useMemo(() => new FileUploadQueue(String(user?.id ?? 'current-user'), submissionMode(user?.role), String(projectId)), [projectId, user?.id, user?.role]);
+	const uploads = useMemo(() => new FileUploadQueue(String(user?.id ?? 'current-user'), submissionMode(user?.role), String(projectId), true), [projectId, user?.id, user?.role]);
 	useEffect(() => uploads.attach(), [uploads]);
 	useEffect(() => {
 		uploads.onChange = row => {
 			const entry = entries.find(entry => entry.uploadId === row.id);
 			if (!entry) return;
+			if (row.discarded) { dispatch({ type: 'forget', id: entry.id }); return; }
 			const status = row.phase === 'ready' ? 'done' : row.phase === 'failed' || row.phase === 'cancel-unconfirmed' ? 'failed' : row.phase === 'cancelled' ? 'cancelled' : row.phase === 'waiting' ? 'pending' : 'active';
 			if (status === 'done') { completedUploads.current.add(entry.id); refreshNeeded.current = true; }
 			dispatch({ type: 'status', id: entry.id, status, binding: row.binding, sizeKnown: row.size !== undefined, file: row.file ?? (row.size !== undefined ? { name: row.name, size: row.size, type: entry.file.type } : undefined) });
@@ -91,7 +95,7 @@ export function useProjectUploadQueue(
 	}, [uploads, entries]);
 	useEffect(() => {
 		for (const entry of entries) if (entry.status === 'removed') uploads.discardUnstarted(entry.uploadId);
-		uploads.sync(entries.filter(entry => entry.kind !== 'ZIP' && entry.status !== 'removed').map(entry => ({ id: entry.uploadId, owner: { type: 'PROJECT', id: projectId }, kind: entry.kind as ProjectUploadKind, file: entry.file instanceof File ? entry.file : undefined, name: entry.file.name, size: entry.sizeKnown === false ? undefined : entry.file.size, binding: entry.binding })));
+		uploads.sync(entries.filter(entry => entry.kind !== 'ZIP' && entry.status !== 'removed').map(entry => ({ id: entry.uploadId, owner: { type: 'PROJECT', id: projectId }, kind: entry.kind as ProjectUploadKind, file: entry.file instanceof File ? entry.file : undefined, name: entry.file.name, size: entry.sizeKnown === false ? undefined : entry.file.size, binding: entry.binding, expectedPosterAssetId: entry.kind === 'POSTER' ? (entry.expectedPosterAssetId ?? null) : undefined })));
 		uploads.order(entries.map(entry => entry.uploadId));
 	}, [uploads, entries, projectId]);
 	const config = useQuery({
@@ -115,6 +119,7 @@ export function useProjectUploadQueue(
 		: issues.values().next().value ?? null;
 	const add = (files: File[], zone: UploadZone, kinds?: ProjectUploadKind[]): string | null => {
 		if (!enabled || locked || applying.current || active || files.length === 0) return null;
+		if (effectiveProject.canUploadPoster === false && (zone === 'poster' || kinds?.includes('POSTER'))) return '현재 로그인한 계정은 다른 학생의 대기 중인 초안에 업로드할 수 없습니다. 원본 제출 학생만 포스터를 등록할 수 있습니다.';
 		if (zone === 'poster') {
 			if (files.length !== 1 || classifyProjectFile(files[0]!, zone) !== 'POSTER') {
 				setPosterError('포스터는 JPG·PNG·WebP·PDF 파일 한 개만 선택해 주세요.');
@@ -122,7 +127,13 @@ export function useProjectUploadQueue(
 			}
 			setPosterError(null);
 		}
-		const chosen = files.map((file, index) => ({ id: ++nextId.current, uploadId: crypto.randomUUID(), file, zone, kind: kinds?.[index] ?? classifyProjectFile(file, zone)!, status: 'pending' as const }));
+		const chosen = files.map((file, index) => {
+			const kind = kinds?.[index] ?? classifyProjectFile(file, zone)!;
+			return {
+				 id: ++nextId.current, uploadId: crypto.randomUUID(), file, zone, kind, status: 'pending' as const,
+				...(kind === 'POSTER' ? { expectedPosterAssetId: isTemporaryPosterName(file.name) ? null : (project.posterAssetId ?? null) } : {}),
+			};
+		});
 		if (kinds) {
 			if (chosen.some(entry => entry.file.size === 0)) return '빈 파일은 선택할 수 없습니다.';
 			const replacements = chosen.filter(entry => entry.kind === 'GAME' || entry.kind === 'WEBGL' || entry.kind === 'POSTER').map(entry => entry.kind);
@@ -178,7 +189,7 @@ export function useProjectUploadQueue(
 			const specs = chosen.filter(entry => entry.kind !== 'ZIP').map(entry => {
 				const binding = entry.binding ? submission?.items.find(item => item.id === entry.binding?.id && item.clientToken === entry.binding.clientToken) ?? entry.binding : submission?.items.find(item => item.kind === entry.kind && item.state !== 'READY' && !used.has(item.id));
 				if (binding) { used.add(binding.id); dispatch({ type: 'status', id: entry.id, status: entry.status, binding }); }
-				return { id: entry.uploadId, owner: { type: 'PROJECT' as const, id: projectId }, kind: entry.kind as ProjectUploadKind, file: entry.file instanceof File ? entry.file : undefined, name: entry.file.name, size: entry.sizeKnown === false ? undefined : entry.file.size, binding,
+				return { id: entry.uploadId, owner: { type: 'PROJECT' as const, id: projectId }, kind: entry.kind as ProjectUploadKind, file: entry.file instanceof File ? entry.file : undefined, name: entry.file.name, size: entry.sizeKnown === false ? undefined : entry.file.size, binding, expectedPosterAssetId: entry.kind === 'POSTER' ? (entry.expectedPosterAssetId ?? null) : undefined,
 					legacyKey: entry.kind === 'GAME' || entry.kind === 'WEBGL' ? `pcu.direct-asset-upload:${projectId}:${entry.kind}` : entry.kind === 'IMAGE' || entry.kind === 'POSTER' ? `pcu.direct-${entry.kind.toLowerCase()}-upload:PROJECT:${projectId}` : `pcu.direct-${entry.kind.toLowerCase()}-upload:${projectId}` };
 			});
 			uploads.sync(specs);

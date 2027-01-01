@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import stat
+import signal
 import subprocess
 import sys
 import tempfile
@@ -101,12 +102,32 @@ def load_job(path: Path) -> tuple[int, str]:
     title = data["title"]
     if not isinstance(title, str) or not title.strip():
         raise PosterError("title must be a non-empty string.")
-    if len(title) > MAX_TITLE_LENGTH:
-        raise PosterError(f"title must be at most {MAX_TITLE_LENGTH} characters.")
     if any(unicodedata.category(ch) in {"Cc", "Cf", "Cs", "Zl", "Zp"} for ch in title):
         raise PosterError("title contains control or surrogate characters.")
 
-    return project_id, title.strip()
+    normalized = unicodedata.normalize("NFC", title.strip())
+    if len(normalized) > MAX_TITLE_LENGTH:
+        raise PosterError(f"title must be at most {MAX_TITLE_LENGTH} characters.")
+    return project_id, normalized
+
+
+def validate_font_glyphs(font_path: Path, title: str) -> None:
+    try:
+        font = ImageFont.truetype(str(font_path), 32, layout_engine=ImageFont.Layout.BASIC)
+    except (OSError, ValueError) as exc:
+        raise PosterError(f"Cannot load font {font_path}: {exc}. Provide a valid TTF font with --font.") from exc
+    missing_mask = font.getmask(chr(0x10FFFF), mode="L")
+    missing_key = (missing_mask.size, bytes(missing_mask))
+    missing: list[str] = []
+    for ch in dict.fromkeys(unicodedata.normalize("NFC", title)):
+        if ch.isspace():
+            continue
+        mask = font.getmask(ch, mode="L")
+        if mask.getbbox() is None or (mask.size, bytes(mask)) == missing_key:
+            missing.append(ch)
+    if missing:
+        shown = " ".join(f"U+{ord(ch):04X} {ch!r}" for ch in missing)
+        raise PosterError(f"Font {font_path} is missing glyphs for title: {shown}. Use a font covering these characters (e.g. Black Han Sans or Pretendard) with --font.")
 
 
 def deterministic_seed(project_id: int, title: str) -> int:
@@ -132,6 +153,9 @@ def validate_generated_image(path: Path) -> Image.Image:
             image.verify()
         with Image.open(path, formats=["PNG"]) as image:
             rgb = image.convert("RGB")
+            rgb.load()
+    except Image.DecompressionBombError as exc:
+        raise PosterError(f"Generated PNG exceeds decompression limits: {exc}") from exc
     except (ValueError, OSError, SyntaxError) as exc:
         raise PosterError(f"Unreadable generated PNG: {exc}") from exc
 
@@ -277,7 +301,7 @@ def compose(base: Image.Image, title: str, font_path: Path) -> Image.Image:
     return canvas.convert("RGB")
 
 
-def run_sd_cli(sd_cli: Path, model: Path, seed: int, raw_path: Path) -> None:
+def run_sd_cli(sd_cli: Path, model: Path, seed: int, raw_path: Path, lock_fd: int | None = None) -> None:
     argv = [
         str(sd_cli.resolve()), "--backend", "Vulkan0", "--max-vram", "4.5", "--vae-tiling", "-m", str(model), "-p", POSITIVE_PROMPT,
         "-n", NEGATIVE_PROMPT, "-W", str(WIDTH), "-H", str(HEIGHT),
@@ -285,25 +309,32 @@ def run_sd_cli(sd_cli: Path, model: Path, seed: int, raw_path: Path) -> None:
         "-s", str(seed), "-o", str(raw_path),
     ]
     try:
-        result = subprocess.run(
-            argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, timeout=TIMEOUT_SECONDS, check=False,
+        proc = subprocess.Popen(
+            argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            start_new_session=True,
+            pass_fds=(lock_fd,) if lock_fd is not None else (),
         )
     except FileNotFoundError as exc:
         raise PosterError(f"sd-cli not found or not executable: {sd_cli}") from exc
-    except subprocess.TimeoutExpired as exc:
+    except OSError as exc:
+        raise PosterError(f"Failed to run sd-cli: {exc}") from exc
+    try:
+        stdout, stderr = proc.communicate(timeout=TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            proc.kill()
+        proc.communicate()
         raise PosterError(
             f"sd-cli timed out after {TIMEOUT_SECONDS}s. "
             "Check the model/binary and try again."
-        ) from exc
-    except OSError as exc:
-        raise PosterError(f"Failed to run sd-cli: {exc}") from exc
-
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "").strip().splitlines()
+        ) from None
+    if proc.returncode != 0:
+        detail = ((stderr or stdout or "").strip().splitlines())
         hint = detail[-1] if detail else "no output"
         raise PosterError(
-            f"sd-cli failed (exit {result.returncode}): {hint}. "
+            f"sd-cli failed (exit {proc.returncode}): {hint}. "
             "Verify --sd-cli and --model paths and that the model loads."
         )
     if not raw_path.is_file() or raw_path.stat().st_size == 0:
@@ -349,19 +380,79 @@ def _fsync_dir(path: Path) -> None:
 
 @contextmanager
 def _output_lock(output: Path):
-    """One output-wide exclusive flock: serializes GPU work across jobs."""
+    """One output-wide exclusive flock: serializes GPU work across jobs.
+
+    The fd is deliberately never LOCK_UN'd: closing it (normal exit or
+    process death) is the only release. Children inherit it via
+    pass_fds, so a SIGKILL/SIGTERM'd parent cannot drop the lock while
+    its sd-cli child is still running; the next run blocks until the
+    child exits and only then cleans up stale scratch.
+    """
     try:
         output.mkdir(mode=0o700, parents=True, exist_ok=True)
     except OSError as exc:
         raise PosterError(f"Cannot create output folder {output}: {exc}") from exc
     if not output.is_dir():
         raise PosterError(f"--output is not a directory: {output}")
-    with (output / ".generator.lock").open("a+") as lock_fh:
+    lock_fh = (output / ".generator.lock").open("a+")
+    try:
         fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        yield lock_fh.fileno()
+    finally:
+        lock_fh.close()  # sole release; no LOCK_UN
+
+
+def _remove_owned_scratch(path: Path) -> None:
+    """Remove only known generated files, then rmdir; preserve unexpected contents."""
+    for name in ("raw.png", ".owner"):
         try:
-            yield
-        finally:
-            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+            target = path / name
+            if target.is_file() and not target.is_symlink():
+                target.unlink()
+        except OSError:
+            pass
+    try:
+        path.rmdir()
+    except OSError:
+        pass
+
+
+def _cleanup_stale_scratch(output: Path) -> None:
+    """Remove only marker-owned .raw-* dirs. Caller must hold the lock,
+    which guarantees no live child (children inherit the lock fd)."""
+    try:
+        entries = list(output.iterdir())
+    except OSError:
+        return
+    for entry in entries:
+        if not entry.name.startswith(".raw-"):
+            continue
+        try:
+            st = os.lstat(entry)
+        except OSError:
+            continue
+        if not stat.S_ISDIR(st.st_mode):  # rejects symlinks and files
+            continue
+        marker = entry / ".owner"
+        try:
+            mst = os.lstat(marker)
+            if not stat.S_ISREG(mst.st_mode) or mst.st_size > 32:
+                continue
+            if not marker.read_bytes().strip().isdigit():
+                continue
+        except OSError:
+            continue
+        _remove_owned_scratch(entry)
+
+
+@contextmanager
+def _scratch_dir(output: Path):
+    path = Path(tempfile.mkdtemp(prefix=".raw-", dir=str(output)))
+    try:
+        (path / ".owner").write_text(str(os.getpid()))
+        yield path
+    finally:
+        _remove_owned_scratch(path)
 
 
 def _is_intact_png(path: Path) -> bool:
@@ -372,7 +463,15 @@ def _is_intact_png(path: Path) -> bool:
             if image.size != (WIDTH, HEIGHT):
                 return False
             image.verify()
+        # verify() does not decode pixel data; fully decode to catch
+        # truncated/corrupt/missing IDAT payloads.
+        with Image.open(path, formats=["PNG"]) as image:
+            if image.size != (WIDTH, HEIGHT):
+                return False
+            image.load()
         return True
+    except Image.DecompressionBombError:
+        return False
     except (OSError, ValueError, SyntaxError):
         return False
 
@@ -389,19 +488,19 @@ def process_job(
         project_id, title = load_job(job)
         final_path = output / artifact_name(project_id, title)
 
-        with _output_lock(output):
+        with _output_lock(output) as lock_fd:
+            _cleanup_stale_scratch(output)
             if os.path.lexists(final_path):
                 if _is_intact_png(final_path):
                     print(f"Already exists (unchanged): {final_path}")
                     return 0
                 raise PosterError(f"Existing artifact is corrupt; refusing to touch it: {final_path}")
 
+            validate_font_glyphs(font, title)
             seed = deterministic_seed(project_id, title)
-            with tempfile.TemporaryDirectory(
-                prefix=".raw-", dir=str(output)
-            ) as tmp_dir:
+            with _scratch_dir(output) as tmp_dir:
                 raw_path = Path(tmp_dir) / "raw.png"
-                run_sd_cli(sd_cli, model, seed, raw_path)
+                run_sd_cli(sd_cli, model, seed, raw_path, lock_fd=lock_fd)
                 base = validate_generated_image(raw_path)
                 poster = compose(base, title, font)
 

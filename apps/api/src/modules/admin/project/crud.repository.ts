@@ -96,6 +96,7 @@ const projectListInclude = {
 } as const satisfies Prisma.ProjectInclude;
 
 export const projectDetailInclude = {
+	submission: { select: { actorId: true, state: true } },
 	awards: awardInclude,
 	...projectAssetActivityInclude,
 	exhibition: true,

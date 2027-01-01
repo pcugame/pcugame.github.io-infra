@@ -82,7 +82,8 @@ export async function createDirectAssetUploadSession(owner: DirectAssetUploadOwn
 				|| (cause.status === 403 && code === 'FORBIDDEN')
 				|| (cause.status === 404 && code === 'NOT_FOUND')
 				|| (cause.status === 413 && code === 'PAYLOAD_TOO_LARGE')
-				|| (cause.status === 415 && code === 'UNSUPPORTED_MEDIA_TYPE');
+				|| (cause.status === 415 && code === 'UNSUPPORTED_MEDIA_TYPE')
+				|| (owner.type === 'PROJECT' && kind === 'POSTER' && cause.status === 409 && code === 'POSTER_PRECONDITION_FAILED');
 			Object.assign(cause, { rejectedBeforeCreation, uncertain: !rejectedBeforeCreation });
 			throw cause;
 		}
@@ -311,6 +312,7 @@ export async function uploadDirectAssetFile(
 		recoveryIndex?: number;
 		onSession?: (session: DirectAssetUploadSession) => void;
 		submissionItem?: { id: string; clientToken: string };
+		expectedPosterAssetId?: number | null;
 		voteId?: string;
 		signal?: AbortSignal;
 	} = {},
@@ -354,6 +356,7 @@ export async function uploadDirectAssetFile(
 			originalName: file.name, totalBytes: file.size, declaredMimeType: file.type || undefined,
 			...source,
 			...(options.submissionItem ? { submissionItem: options.submissionItem } : {}),
+			...(kind === 'POSTER' && owner.type !== 'EXHIBITION' && options.expectedPosterAssetId !== undefined ? { expectedPosterAssetId: options.expectedPosterAssetId } : {}),
 			...(options.voteId ? { voteId: options.voteId } : {}),
 		};
 		if (request.originalName !== file.name || request.totalBytes !== file.size || request.sourceIdentity !== source.sourceIdentity) {

@@ -25,6 +25,7 @@ export const DirectAssetUploadCreateRequestSchema = SourceIdentitySchema.extend(
 	kind: KindSchema,
 	clientUploadId: z.string().uuid(),
 	voteId: z.string().uuid().optional(),
+	expectedPosterAssetId: z.number().int().positive().nullable().optional(),
 	originalName: z.string().min(1).max(255),
 	totalBytes: z.number().int().positive(),
 	/** Advisory only. The worker identifies content from decoded bytes. */

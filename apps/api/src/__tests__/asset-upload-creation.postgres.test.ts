@@ -17,6 +17,8 @@ import { createAssetUploadRecoveryService } from '../modules/asset-upload/recove
 import { createProjectAccessRepository } from '../modules/admin/project-access.repository.js';
 import { createProjectAccessService } from '../modules/admin/project-access.service.js';
 import { createProjectCrudRepository } from '../modules/admin/project/crud.repository.js';
+import { getProjectDetail } from '../modules/admin/project/service.js';
+import { createProjectSerializer } from '../modules/admin/project/serializer.js';
 import { SOURCE_IDENTITY_BLOCK_SIZE_BYTES, sourceIdentityRoot } from '../modules/admin/game-upload/source-identity.js';
 import type { AssetUploadRepository } from '../modules/asset-upload/ports.js';
 
@@ -120,7 +122,7 @@ describe.runIf(enabled)('durable direct upload creation HTTP contract (real Post
 	async function project() {
 		return db.project.create({ data: { exhibitionId, creatorId: actorId, slug: randomUUID(), title: 'Upload recovery', status: 'PUBLISHED' } });
 	}
-	function post(projectId: number, payload = body(), instance = app, kind = 'game', actorHeaders = headers) {
+	function post(projectId: number, payload: ReturnType<typeof body> & { expectedPosterAssetId?: number | null } = body(), instance = app, kind = 'game', actorHeaders = headers) {
 		return instance.inject({ method: 'POST', url: '/api/admin/direct-asset-upload-sessions', headers: actorHeaders,
 			payload: { ...payload, owner: { type: 'PROJECT', id: projectId }, kind: kind.toUpperCase() } });
 	}
@@ -429,5 +431,128 @@ describe.runIf(enabled)('durable direct upload creation HTTP contract (real Post
 		expect(retry.json().data).toEqual(first.json().data);
 		expect(await db.assetUploadSession.findUnique({ where: { id: first.json().data.sessionId } })).toMatchObject({ submissionItemId: item.id });
 		expect(storage.createMultipart).toHaveBeenCalledOnce();
+	});
+
+	async function makeActor(role: 'ADMIN' | 'OPERATOR' | 'USER') {
+		const user = await db.user.create({ data: { googleSub: randomUUID(), email: `${randomUUID()}@example.test`, role } });
+		const session = await db.authSession.create({ data: { userId: user.id, expiresAt: new Date(Date.now() + 3600000) } });
+		return { user, headers: { cookie: `sid=${session.id}`, origin } };
+	}
+	async function posterAsset(projectId: number, label: string) {
+		await db.storageBucket.upsert({ where: { bucket: 'public' }, update: {}, create: { bucket: 'public', visibility: 'PUBLIC' } });
+		const asset = await db.asset.create({ data: { projectId, kind: 'POSTER', status: 'PROCESSING', originalName: `${label}.webp` } });
+		const keys: Record<string, string> = {};
+		for (const [role, key] of [['ORIGINAL', 'original'], ['CARD_480', 'card'], ['DISPLAY_960', 'display']] as const) {
+			keys[role] = `public/images/${label}/${key}`;
+			await db.assetRepresentation.create({ data: { asset: { connect: { id: asset.id } }, role, objectKey: keys[role], mimeType: 'image/webp', sizeBytes: 10n, state: 'READY', storageBucket: { connect: { bucket: 'public' } } } });
+		}
+		const ready = await db.asset.update({ where: { id: asset.id }, data: { status: 'READY' } });
+		return { ...ready, keys };
+	}
+	async function draftWithPosterItem(ownerId: number, withItem: boolean) {
+		const created = await createProjectCrudRepository(db).createProjectWithAssets({ exhibitionId, creatorId: ownerId, title: `Poster draft ${randomUUID()}`, slug: randomUUID(), status: 'DRAFT', visibility: 'STAFF', members: [], manifest: withItem ? [{ kind: 'POSTER', slot: 'poster', clientToken: 'p'.repeat(32), required: true }] : [] });
+		expect(await db.projectSubmission.findUnique({ where: { projectId: created.id } })).toMatchObject({ state: 'PENDING' });
+		return created;
+	}
+
+	it('accepts nullable expectedPosterAssetId when poster pointer is empty, then rejects stale empty expectation with 409 and no side effects', async () => {
+		const student = await makeActor('USER');
+		const p = await db.project.create({ data: { exhibitionId, creatorId: student.user.id, slug: randomUUID(), title: 'Student poster', status: 'PUBLISHED', visibility: 'PUBLIC' } });
+		const real = await posterAsset(p.id, `real-${randomUUID()}`);
+		await db.project.update({ where: { id: p.id }, data: { posterAssetId: real.id } });
+		const otherAdmin = await makeActor('ADMIN');
+		const legacy = await post(p.id, { ...body(), originalName: `pcu-temporary-1-${'d'.repeat(16)}-v2.png` }, app, 'poster', otherAdmin.headers);
+		expect(legacy.statusCode, legacy.body).toBe(409);
+		expect(legacy.json().error.code).toBe('POSTER_PRECONDITION_FAILED');
+		const admin = await makeActor('ADMIN');
+		const adminStale = await post(p.id, { ...body(), expectedPosterAssetId: null }, app, 'poster', admin.headers);
+		expect(adminStale.statusCode, adminStale.body).toBe(409);
+		expect(adminStale.json().error.code).toBe('POSTER_PRECONDITION_FAILED');
+		expect(await db.project.findUnique({ where: { id: p.id } })).toMatchObject({ posterAssetId: real.id });
+		expect(await db.asset.findUnique({ where: { id: real.id } })).toMatchObject({ status: 'READY' });
+		expect(await db.assetRepresentation.count({ where: { assetId: real.id, state: 'READY' } })).toBe(3);
+		expect(await db.orphanObject.count({ where: { storageKey: { in: Object.values(real.keys) } } })).toBe(0);
+		expect(await db.assetUploadSession.count({ where: { projectId: p.id, kind: 'POSTER' } })).toBe(0);
+	});
+
+	it('accepts intentional replacement when expectedPosterAssetId observes current pointer', async () => {
+		const student = await makeActor('USER');
+		const p = await db.project.create({ data: { exhibitionId, creatorId: student.user.id, slug: randomUUID(), title: 'Student replacement', status: 'PUBLISHED', visibility: 'PUBLIC' } });
+		const current = await posterAsset(p.id, `current-${randomUUID()}`);
+		await db.asset.update({ where: { id: current.id }, data: { originalName: `pcu-temporary-1-${'e'.repeat(16)}-v2.png` } });
+		await db.project.update({ where: { id: p.id }, data: { posterAssetId: current.id } });
+		const res = await post(p.id, { ...body(), expectedPosterAssetId: current.id }, app, 'poster', student.headers);
+		expect(res.statusCode, res.body).toBe(201);
+		expect(await db.assetUploadSession.findUnique({ where: { id: res.json().data.sessionId } })).toMatchObject({ expectedTargetAssetId: current.id });
+		expect(await db.asset.findUnique({ where: { id: current.id } })).toMatchObject({ status: 'READY' });
+		expect(await db.project.findUnique({ where: { id: p.id } })).toMatchObject({ posterAssetId: current.id });
+	});
+
+	it('replays same clientUploadId after pointer changes without reserving again', async () => {
+		const p = await project();
+		const payload = { ...body(), expectedPosterAssetId: null };
+		const first = await post(p.id, payload, app, 'poster');
+		expect(first.statusCode, first.body).toBe(201);
+		const real = await posterAsset(p.id, `changed-${randomUUID()}`);
+		await db.project.update({ where: { id: p.id }, data: { posterAssetId: real.id } });
+		const replay = await post(p.id, payload, await createApp(), 'poster');
+		expect(replay.statusCode, replay.body).toBe(201);
+		expect(replay.json().data).toEqual(first.json().data);
+		expect(replay.json().data.sessionId).toBe(first.json().data.sessionId);
+		expect(storage.createMultipart).toHaveBeenCalledOnce();
+	});
+
+	it.each([['ordinary-first', false], ['generated-first', true]])('single-active poster blocks %s second creation across distinct student and staff actors', async (_label, generatedFirst) => {
+		const student = await makeActor('USER');
+		const staff = await makeActor('ADMIN');
+		const p = await db.project.create({ data: { exhibitionId, creatorId: student.user.id, slug: randomUUID(), title: 'Single active poster', status: 'DRAFT', visibility: 'STAFF' } });
+		const generated = { ...body(), originalName: `pcu-temporary-1-${'a'.repeat(16)}-v2.png` };
+		const ordinary = body();
+		const first = await post(p.id, generatedFirst ? generated : ordinary, app, 'poster', generatedFirst ? staff.headers : student.headers);
+		expect(first.statusCode, first.body).toBe(201);
+		const second = await post(p.id, generatedFirst ? ordinary : generated, app, 'poster', generatedFirst ? student.headers : staff.headers);
+		expect(second.statusCode, second.body).toBe(409);
+		expect(second.json().error.code).toBe('POSTER_PRECONDITION_FAILED');
+		expect(await db.assetUploadSession.count({ where: { projectId: p.id, kind: 'POSTER' } })).toBe(1);
+	});
+
+	it('allows generated filename at null pointer and ordinary filename with active ordinary session in opposite order', async () => {
+		const student = await makeActor('USER');
+		const p = await db.project.create({ data: { exhibitionId, creatorId: student.user.id, slug: randomUUID(), title: 'Generated at null', status: 'DRAFT', visibility: 'STAFF' } });
+		const generated = await post(p.id, { ...body(), originalName: `pcu-temporary-1-${'b'.repeat(16)}-v2.png`, expectedPosterAssetId: null }, app, 'poster', student.headers);
+		expect(generated.statusCode, generated.body).toBe(201);
+		const q = await db.project.create({ data: { exhibitionId, creatorId: student.user.id, slug: randomUUID(), title: 'Ordinary active', status: 'DRAFT', visibility: 'STAFF' } });
+		const ordinary = await post(q.id, body(), app, 'poster', student.headers);
+		expect(ordinary.statusCode, ordinary.body).toBe(201);
+		const blocked = await post(q.id, { ...body(), originalName: `pcu-temporary-1-${'c'.repeat(16)}-v2.png` }, app, 'poster', student.headers);
+		expect(blocked.statusCode, blocked.body).toBe(409);
+		expect(blocked.json().error.code).toBe('POSTER_PRECONDITION_FAILED');
+	});
+
+	it.each(['ADMIN', 'OPERATOR'] as const)('%s cannot submit on STAFF-visibility PENDING draft (empty manifest and EXPECTED item), but actual owner succeeds', async role => {
+		const staff = await makeActor('USER');
+		const privileged = await makeActor(role);
+		for (const withItem of [false, true]) {
+			const created = await draftWithPosterItem(staff.user.id, withItem);
+			const item = created.submission.items[0];
+			const payload = { ...body(), ...(item ? { submissionItem: { id: item.id, clientToken: item.clientToken } } : {}) };
+			const before = await db.assetUploadSession.count({ where: { projectId: created.id } });
+			const rejected = await post(created.id, payload, app, 'poster', privileged.headers);
+			expect(rejected.statusCode, rejected.body).toBe(409);
+			expect(rejected.json().error.code).toBe('POSTER_PRECONDITION_FAILED');
+			expect(await db.asset.count({ where: { projectId: created.id } })).toBe(0);
+			expect(await db.assetUploadSession.count({ where: { projectId: created.id } })).toBe(before);
+			expect(await db.projectSubmissionItem.count({ where: { submissionId: created.submission.id } })).toBe(withItem ? 1 : 0);
+			const detailDeps = {
+				repository: createProjectCrudRepository(db),
+				serializeProjectDetail: createProjectSerializer('http://localhost:3000').serializeProjectDetail,
+				deletionBuckets: { publicBucket: 'public', protectedBucket: 'protected' },
+				abortMultipart: async () => {}, wakeDeletionWorker() {}, wakeMaintenance() {}, logger: app.log,
+			};
+			expect((await getProjectDetail(detailDeps, created.id, privileged.user.id, role)).canUploadPoster).toBe(false);
+			expect((await getProjectDetail(detailDeps, created.id, staff.user.id, 'USER')).canUploadPoster).toBe(true);
+			const ok = await post(created.id, payload, app, 'poster', staff.headers);
+			expect(ok.statusCode, ok.body).toBe(201);
+		}
 	});
 });

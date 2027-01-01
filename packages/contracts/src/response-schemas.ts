@@ -54,6 +54,7 @@ export const ApiErrorCodeSchema = z.enum([
 	'SIZE_MISMATCH',
 	'IDEMPOTENCY_CONFLICT',
 	'OPERATION_IN_PROGRESS',
+	'POSTER_PRECONDITION_FAILED',
 ]);
 
 /**
@@ -385,6 +386,7 @@ export const AdminProjectDetailSchema = z.object({
 	webglDisplayHeight: WebglDisplayDimensionSchema.nullable().optional(),
 	webglUrl: UrlSchema.optional(),
 	canEditWebglDisplay: z.boolean().optional(),
+	canUploadPoster: z.boolean().optional(),
 	webglDeployment: z.object({
 		id: z.string().uuid(),
 		url: UrlSchema,

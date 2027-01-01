@@ -361,7 +361,7 @@ export class DirectUploadTask {
 			}
 		} else this.finishCancellation();
 	};
-	transfer = async (run: UploadRun, args: Parameters<typeof uploadDirectAssetFile>, toSaved: (session: DirectAssetUploadSession) => Locator, operationKey?: string) => {
+	transfer = async (run: UploadRun, args: Parameters<typeof uploadDirectAssetFile>, toSaved: (session: DirectAssetUploadSession) => Locator, operationKey?: string, onDefinitivePreCreationRejection?: () => void) => {
 		const [owner, file, kind, onProgress, options = {}] = args;
 		const epoch = this.epoch;
 		if (!this.isCurrentRun(run.token)) throw new DOMException('Aborted', 'AbortError');
@@ -406,6 +406,7 @@ export class DirectUploadTask {
 					// No prior ambiguous/in-flight attempt exists for this logical job.
 					// Remove durable recovery data before allowing another identity.
 					this.clearCreation();
+					onDefinitivePreCreationRejection?.();
 					this.sourceFile = null;
 					this.uncertain = false; this.recoveryBlocked = false;
 					this.publish({ message: null, progress: null });

@@ -151,7 +151,6 @@ export function ProjectPresentation({ project, isLoading, onClose, inline = fals
 									{current.type === 'poster' && current.image?.isTemporaryPoster && (
 										<TemporaryPosterInfo />
 									)}
-									{current.type === 'poster' && <ProjectAwards awards={project.awards} />}
 									{/* 사진/포스터일 때 확대 버튼 */}
 									{isImageType && (
 										<button type="button"
@@ -246,7 +245,7 @@ export function ProjectPresentation({ project, isLoading, onClose, inline = fals
 						<div className="modal-body">
 							{inline ? <h2 className="modal-title">{project.title}</h2> : <DialogTitle asChild><h1 className="modal-title">{project.title}</h1></DialogTitle>}
 
-							{current?.type !== 'poster' && <ProjectAwards awards={project.awards} />}
+							<ProjectAwards awards={project.awards} />
 
 							<ProjectPublicMeta githubUrl={project.githubUrl} externalLinks={project.externalLinks} platforms={project.platforms} hardwareRequirements={project.hardwareRequirements} />
 

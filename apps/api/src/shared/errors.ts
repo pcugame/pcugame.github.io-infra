@@ -44,6 +44,10 @@ export function conflict(message: string): AppError {
   return new AppError(409, message, 'CONFLICT');
 }
 
+export function posterPreconditionFailed(message: string): AppError {
+  return new AppError(409, message, 'POSTER_PRECONDITION_FAILED');
+}
+
 export function idempotencyConflict(message = 'Idempotency key was already used for another request'): AppError {
   return new AppError(409, message, 'IDEMPOTENCY_CONFLICT');
 }
